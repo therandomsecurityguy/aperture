@@ -19,6 +19,10 @@ import (
 	"github.com/aperture-security/aperture/sensor/push"
 	"github.com/aperture-security/aperture/sensor/scan"
 	"github.com/aperture-security/aperture/sensor/sources"
+	"github.com/aperture-security/aperture/sensor/sources/claudecode"
+	"github.com/aperture-security/aperture/sensor/sources/codex"
+	"github.com/aperture-security/aperture/sensor/sources/cursor"
+	"github.com/aperture-security/aperture/sensor/sources/geminicli"
 	"github.com/aperture-security/aperture/sensor/sources/opencode"
 	"github.com/aperture-security/aperture/sensor/state"
 )
@@ -81,8 +85,14 @@ func main() {
 	}
 }
 
-// adapters is the Phase-1 registry (top sources; more land per plan).
-var adapters = []sources.Adapter{opencode.Adapter{}}
+// adapters is the Phase-1 registry (top-5 fleet sources).
+var adapters = []sources.Adapter{
+	claudecode.Adapter{},
+	codex.Adapter{},
+	cursor.Adapter{},
+	opencode.Adapter{},
+	geminicli.Adapter{},
+}
 
 func stateDir() string {
 	if d := os.Getenv("APERTURE_STATE_DIR"); d != "" {
@@ -99,6 +109,7 @@ const MaxSessionsPerBatch = 100
 // collect runs adapters + scanners into one validated batch.
 func collect(sinceMS int64) (*contract.IngestBatch, []string, error) {
 	var warnings []string
+	var bySource [][]contract.Session
 	batch := &contract.IngestBatch{
 		BatchID:       fmt.Sprintf("batch_%d", time.Now().UnixNano()),
 		SchemaVersion: 1,
@@ -118,20 +129,43 @@ func collect(sinceMS int64) (*contract.IngestBatch, []string, error) {
 			warnings = append(warnings, fmt.Sprintf("%s: %v", a.Slug(), err))
 			continue // degrade with warning; never fail the whole scan
 		}
-		batch.Sessions = append(batch.Sessions, sessions...)
+		if len(sessions) > 0 {
+			bySource = append(bySource, sessions)
+		}
 	}
 	batch.McpServers = scan.McpServers()
 	creds := scan.Credentials()
 	batch.SecretExposures = creds.Exposures
 	batch.Inventory = scan.Inventory()
 	// Bound the batch: discovery surfaces ride the FIRST chunk only.
-	if len(batch.Sessions) > MaxSessionsPerBatch {
-		batch.Sessions = batch.Sessions[:MaxSessionsPerBatch]
-	}
+	// Interleave adapters round-robin so a single busy source can't starve
+	// the others out of the capped batch.
+	batch.Sessions = interleave(bySource, MaxSessionsPerBatch)
 	if err := contract.Validate(batch); err != nil {
 		return nil, warnings, fmt.Errorf("collected batch failed schema validation: %w", err)
 	}
 	return batch, warnings, nil
+}
+
+// interleave takes sessions round-robin across sources up to max.
+func interleave(bySource [][]contract.Session, max int) []contract.Session {
+	out := make([]contract.Session, 0, max)
+	for round := 0; len(out) < max; round++ {
+		progress := false
+		for _, src := range bySource {
+			if round < len(src) {
+				out = append(out, src[round])
+				progress = true
+				if len(out) >= max {
+					break
+				}
+			}
+		}
+		if !progress {
+			break
+		}
+	}
+	return out
 }
 
 func cmdScan(args []string) error {
