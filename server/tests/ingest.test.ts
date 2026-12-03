@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ingestRoutes } from '../src/api/ingest.js';
+import { generateCaptureKey, seal } from '../src/crypto/seal.js';
+import type { IngestBatch } from '../src/schema/events.js';
+
+const kp = generateCaptureKey();
+const fixture = JSON.parse(
+  readFileSync(join(import.meta.dirname, '../../contract/events/batch-valid-001.json'), 'utf8'),
+) as IngestBatch;
+
+function app(onBatch?: (b: IngestBatch) => void) {
+  return ingestRoutes({
+    ingestPrivateSeed: kp.privateSeed,
+    tokens: new Set(['tok']),
+    onBatch,
+  });
+}
+
+function post(a: ReturnType<typeof app>, batch: IngestBatch, token = 'tok') {
+  const sealed = seal(kp.publicKey, new TextEncoder().encode(JSON.stringify(batch)));
+  return a.request('/api/v1/ingest/batch', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Aperture-Batch-Id': batch.batchId,
+      'Content-Type': 'application/octet-stream',
+    },
+    body: sealed,
+  });
+}
+
+describe('ingest endpoint', () => {
+  it('accepts a sealed valid batch', async () => {
+    let got: IngestBatch | undefined;
+    const res = await post(app((b) => { got = b; }), fixture);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { acked: boolean; sessions: number };
+    expect(body.acked).toBe(true);
+    expect(body.sessions).toBe(1);
+    expect(got?.batchId).toBe(fixture.batchId);
+  });
+
+  it('dedups replays without re-processing', async () => {
+    let count = 0;
+    const a = app(() => { count++; });
+    await post(a, fixture);
+    const res = await post(a, fixture);
+    const body = (await res.json()) as { deduped?: boolean };
+    expect(body.deduped).toBe(true);
+    expect(count).toBe(1);
+  });
+
+  it('rejects bad tokens', async () => {
+    const res = await post(app(), fixture, 'wrong');
+    expect(res.status).toBe(401);
+  });
+
+  it('fails closed without an ingest key', async () => {
+    const a = ingestRoutes({ ingestPrivateSeed: undefined, tokens: new Set(['tok']) });
+    const res = await post(a, fixture);
+    expect(res.status).toBe(503);
+  });
+
+  it('rejects tampered seals and invalid schemas', async () => {
+    const a = app();
+    const sealed = seal(kp.publicKey, new TextEncoder().encode(JSON.stringify(fixture)));
+    sealed[sealed.length - 1] ^= 0xff;
+    const tampered = await a.request('/api/v1/ingest/batch', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'X-Aperture-Batch-Id': fixture.batchId },
+      body: sealed,
+    });
+    expect(tampered.status).toBe(400);
+
+    const bad = { ...fixture, batchId: 'batch_bad', schemaVersion: 2 } as unknown as IngestBatch;
+    const res = await post(a, bad);
+    expect(res.status).toBe(422);
+  });
+});

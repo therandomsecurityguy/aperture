@@ -16,14 +16,31 @@ code paths; CI enforces this.
 
 ## Status
 
-Phase 0 — foundations. See the full plan in `docs/PLAN.md`.
+Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 
 | Component | What exists |
 |---|---|
-| `sensor/` (Go) | PQC crypto module (seal/open, ML-DSA sign/verify), cross-OS source path registry with Windows mappings, contract fixture validation |
-| `server/` (TypeScript) | Zod event schema v1 (single source of truth), PQC capture-key module + `capture keygen` CLI, contract fixture validation |
+| `sensor/` (Go) | PQC crypto module; cross-OS path registry; **OpenCode adapter** (sessions + action-grain tool events); **discovery scanners** (MCP configs, credential homes, installed-tool inventory); on-device secret redaction; SQLite cursors/outbox; **lossless sealed push** (`scan`, `push`, `doctor` CLI) |
+| `server/` (TypeScript) | Zod event schema v1; PQC capture-key module + keygen CLI; **sealed ingest endpoint** (`POST /api/v1/ingest/batch`, dedup by batch id, fail-closed without key) |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
+
+### Try it
+
+```bash
+# Scan this machine (read-only; nothing leaves the box)
+cd sensor && go run ./cmd/aperture-sensor scan
+
+# Preview a push
+go run ./cmd/aperture-sensor push --dry-run
+
+# End-to-end: keygen → server → push
+go run ./cmd/aperture-sensor capture keygen   # keep the private seed in a vault
+cd ../server
+APERTURE_INGEST_PRIVATE_SEED=<seed> APERTURE_TOKENS=<token> npx tsx src/serve.ts
+# then, with APERTURE_SERVER_URL / APERTURE_TOKEN / APERTURE_INGEST_PUBLIC_KEY set:
+cd ../sensor && go run ./cmd/aperture-sensor push
+```
 
 ## Layout
 
@@ -31,10 +48,17 @@ Phase 0 — foundations. See the full plan in `docs/PLAN.md`.
 sensor/          Go module — the endpoint sensor (single static binary target)
   crypto/        ML-KEM-1024 + AES-256-GCM sealing, ML-DSA-65/87 signatures
   paths/         On-device source path registry (macOS / Linux / Windows)
+  redact/        Secret catalog + on-device redaction (raw secrets never ship)
+  sources/       Adapter contract, classification, ids/attribution
+    opencode/    OpenCode SQLite adapter (sessions + tool events)
+  scan/          Discovery scanners: MCP configs, credential homes, inventory
+  state/         SQLite cursors + push outbox (ack-gated watermarks)
+  push/          Lossless sealed push client (ML-KEM app-layer seal mandatory)
   contract/      Fixture loader/validator mirroring server Zod schema
 server/          TypeScript (ESM, strict) — central server
   src/schema/    Zod event schema v1 (single source of truth for API shapes)
   src/crypto/    PQC seal/open + keygen (ML-KEM-1024, AES-256-GCM)
+  src/api/       Sealed ingest endpoint (dedup, fail-closed)
   src/cli/       aperture-server CLI (capture keygen, …)
 contract/        Cross-language fixtures: events/*.json + pqc-vectors.json
 scripts/         audit-crypto.mjs, interop.mjs
