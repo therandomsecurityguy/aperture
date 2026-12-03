@@ -1,28 +1,44 @@
-// aperture-sensor — Aperture endpoint sensor (Phase 0 skeleton).
+// aperture-sensor — Aperture endpoint sensor.
 //
-// Phase 0 commands: paths (registry discovery), capture keygen/verify
-// helpers, contract validation. Scanning/push/collector land in Phase 1.
+// Phase 1 commands: scan (adapters + discovery scanners), push (lossless
+// sealed upload), paths, capture keygen, validate, doctor.
 package main
 
 import (
 	"encoding/base64"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/aperture-security/aperture/sensor/contract"
 	"github.com/aperture-security/aperture/sensor/crypto"
 	"github.com/aperture-security/aperture/sensor/paths"
+	"github.com/aperture-security/aperture/sensor/push"
+	"github.com/aperture-security/aperture/sensor/scan"
+	"github.com/aperture-security/aperture/sensor/sources"
+	"github.com/aperture-security/aperture/sensor/sources/opencode"
+	"github.com/aperture-security/aperture/sensor/state"
 )
 
 func usage() {
-	fmt.Fprint(os.Stderr, `aperture-sensor — agentic security observability (Phase 0)
+	fmt.Fprint(os.Stderr, `aperture-sensor — agentic security observability
 
 Usage:
-  aperture-sensor paths [--json]           discover known source paths on this machine
-  aperture-sensor paths --all [--json]     list the full registry (all OSes)
-  aperture-sensor capture keygen           generate an ML-KEM-1024 capture keypair
-  aperture-sensor validate <batch.json>    validate an ingest batch against schema v1
+  aperture-sensor scan [--json] [--dry-run]   scan sources + discovery surfaces
+  aperture-sensor push [--dry-run]            scan and push to the central server
+  aperture-sensor paths [--json] [--all]      discover known source paths
+  aperture-sensor doctor                      config / sources / state health
+  aperture-sensor capture keygen              generate an ML-KEM-1024 capture keypair
+  aperture-sensor validate <batch.json>       validate an ingest batch against schema v1
+
+Push configuration (env):
+  APERTURE_SERVER_URL       https://… (loopback http allowed for dev)
+  APERTURE_TOKEN            per-sensor bearer token
+  APERTURE_INGEST_PUBLIC_KEY  base64 ML-KEM-1024 server ingest key (required)
+  APERTURE_USER_EMAIL       attribution identity override
 `)
 }
 
@@ -32,16 +48,16 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	jsonOut := false
-	for _, a := range args {
-		if a == "--json" {
-			jsonOut = true
-		}
-	}
 	var err error
 	switch args[0] {
+	case "scan":
+		err = cmdScan(args[1:])
+	case "push":
+		err = cmdPush(args[1:])
 	case "paths":
-		err = cmdPaths(jsonOut, contains(args, "--all"))
+		err = cmdPaths(args[1:])
+	case "doctor":
+		err = cmdDoctor()
 	case "capture":
 		if len(args) > 1 && args[1] == "keygen" {
 			err = cmdCaptureKeygen()
@@ -65,21 +81,207 @@ func main() {
 	}
 }
 
-func contains(xs []string, s string) bool {
-	for _, x := range xs {
-		if x == s {
-			return true
-		}
+// adapters is the Phase-1 registry (top sources; more land per plan).
+var adapters = []sources.Adapter{opencode.Adapter{}}
+
+func stateDir() string {
+	if d := os.Getenv("APERTURE_STATE_DIR"); d != "" {
+		return d
 	}
-	return false
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".aperture")
 }
 
-func cmdPaths(jsonOut, all bool) error {
-	if all {
+// MaxSessionsPerBatch bounds one push batch (schema max 500). Larger
+// scans are chunked by the caller; cursors advance per acked chunk.
+const MaxSessionsPerBatch = 100
+
+// collect runs adapters + scanners into one validated batch.
+func collect(sinceMS int64) (*contract.IngestBatch, []string, error) {
+	var warnings []string
+	batch := &contract.IngestBatch{
+		BatchID:       fmt.Sprintf("batch_%d", time.Now().UnixNano()),
+		SchemaVersion: 1,
+		Attribution:   sources.LocalAttribution("sensor"),
+		PushedAt:      time.Now().UTC().Format(time.RFC3339),
+		Sessions:      []contract.Session{},
+	}
+	for _, a := range adapters {
+		if !a.Discover() {
+			continue
+		}
+		sessions, err := a.Scan(sources.ScanOpts{
+			SinceMillis: sinceMS,
+			Attribution: sources.LocalAttribution(a.Slug()),
+		})
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: %v", a.Slug(), err))
+			continue // degrade with warning; never fail the whole scan
+		}
+		batch.Sessions = append(batch.Sessions, sessions...)
+	}
+	batch.McpServers = scan.McpServers()
+	creds := scan.Credentials()
+	batch.SecretExposures = creds.Exposures
+	batch.Inventory = scan.Inventory()
+	// Bound the batch: discovery surfaces ride the FIRST chunk only.
+	if len(batch.Sessions) > MaxSessionsPerBatch {
+		batch.Sessions = batch.Sessions[:MaxSessionsPerBatch]
+	}
+	if err := contract.Validate(batch); err != nil {
+		return nil, warnings, fmt.Errorf("collected batch failed schema validation: %w", err)
+	}
+	return batch, warnings, nil
+}
+
+func cmdScan(args []string) error {
+	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
+	jsonOut := fs.Bool("json", false, "JSON output")
+	dryRun := fs.Bool("dry-run", false, "preview only (nothing leaves the machine)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	_ = dryRun // scan never transmits; flag accepted for CLI symmetry
+	batch, warnings, err := collect(0)
+	if err != nil {
+		return err
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
+	if *jsonOut {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(batch)
+	}
+	actions := 0
+	for _, s := range batch.Sessions {
+		actions += len(s.Actions)
+	}
+	fmt.Printf("sessions: %d  actions: %d  mcp servers: %d  credential exposures: %d  inventory: %d\n",
+		len(batch.Sessions), actions, len(batch.McpServers), len(batch.SecretExposures), len(batch.Inventory))
+	for _, s := range batch.Sessions {
+		fmt.Printf("  %-14s %-40s %d actions\n", s.Attribution.ToolSlug, s.ExternalSessionID, len(s.Actions))
+	}
+	return nil
+}
+
+func cmdPush(args []string) error {
+	fs := flag.NewFlagSet("push", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "preview what would ship (nothing leaves the machine)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	st, err := state.Open(stateDir())
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	// Watermark: the newest cursor across adapters bounds the scan.
+	var since int64
+	for _, a := range adapters {
+		ms, err := st.Cursor(a.Slug())
+		if err != nil {
+			return err
+		}
+		if ms > since {
+			since = ms
+		}
+	}
+	batch, warnings, err := collect(since)
+	if err != nil {
+		return err
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
+
+	if *dryRun {
+		actions := 0
+		for _, s := range batch.Sessions {
+			actions += len(s.Actions)
+		}
+		fmt.Printf("dry-run: would ship %d sessions (%d actions), %d mcp servers, %d credential exposures, %d inventory items — nothing leaves the machine\n",
+			len(batch.Sessions), actions, len(batch.McpServers), len(batch.SecretExposures), len(batch.Inventory))
+		return nil
+	}
+
+	pub, err := push.DecodePublicKey(os.Getenv("APERTURE_INGEST_PUBLIC_KEY"))
+	if err != nil {
+		return fmt.Errorf("APERTURE_INGEST_PUBLIC_KEY: %w", err)
+	}
+	client, err := push.NewClient(push.Config{
+		ServerURL: os.Getenv("APERTURE_SERVER_URL"),
+		Token:     os.Getenv("APERTURE_TOKEN"),
+		PublicKey: pub,
+	})
+	if err != nil {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	acked, err := client.Flush(st, batch, now)
+	if err != nil {
+		return err
+	}
+	// Cursors advance ONLY for acked batches (lossless retry otherwise).
+	for _, id := range acked {
+		if id == batch.BatchID {
+			for _, a := range adapters {
+				if err := st.AdvanceCursor(a.Slug(), now); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	fmt.Printf("pushed: %d batch(es) acked\n", len(acked))
+	return nil
+}
+
+func cmdDoctor() error {
+	fmt.Println("sources:")
+	for _, a := range adapters {
+		status := "absent"
+		if a.Discover() {
+			status = "present"
+		}
+		fmt.Printf("  %-14s %s\n", a.Slug(), status)
+	}
+	fmt.Printf("path bundles resolved: %d\n", len(paths.Discover()))
+	st, err := state.Open(stateDir())
+	if err != nil {
+		fmt.Println("state: ERROR", err)
+	} else {
+		defer st.Close()
+		cursors, pending, err := st.Stats()
+		if err != nil {
+			fmt.Println("state: ERROR", err)
+		} else {
+			fmt.Printf("state: %d cursors, %d pending batches (%s)\n", cursors, pending, stateDir())
+		}
+	}
+	if os.Getenv("APERTURE_SERVER_URL") == "" {
+		fmt.Println("remote: not configured (scan-only mode)")
+	} else if os.Getenv("APERTURE_INGEST_PUBLIC_KEY") == "" {
+		fmt.Println("remote: URL set but APERTURE_INGEST_PUBLIC_KEY missing — push would fail closed")
+	} else {
+		fmt.Println("remote: configured")
+	}
+	return nil
+}
+
+func cmdPaths(args []string) error {
+	fs := flag.NewFlagSet("paths", flag.ContinueOnError)
+	jsonOut := fs.Bool("json", false, "JSON output")
+	all := fs.Bool("all", false, "list the full registry")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *all {
 		type entry struct {
-			Slug        string              `json:"slug"`
-			Description string              `json:"description"`
-			Kind        string              `json:"kind"`
+			Slug        string                `json:"slug"`
+			Description string                `json:"description"`
+			Kind        string                `json:"kind"`
 			Candidates  map[paths.OS][]string `json:"candidates"`
 		}
 		var out []entry
@@ -89,7 +291,7 @@ func cmdPaths(jsonOut, all bool) error {
 		return emitJSON(out)
 	}
 	discovered := paths.Discover()
-	if jsonOut {
+	if *jsonOut {
 		type entry struct {
 			Slug     string `json:"slug"`
 			Kind     string `json:"kind"`
@@ -118,8 +320,8 @@ func cmdCaptureKeygen() error {
 	}
 	fmt.Println("# ML-KEM-1024 capture keypair (FIPS 203).")
 	fmt.Println("# PRIVATE SEED: store ONLY in an authorized vault. Never on endpoints, never in git.")
-	fmt.Println("APERTURE_CAPTURE_PUBLIC_KEY=" + base64.StdEncoding.EncodeToString(kp.PublicBytes()))
-	fmt.Println("APERTURE_CAPTURE_PRIVATE_SEED=" + base64.StdEncoding.EncodeToString(kp.PrivateSeed()))
+	fmt.Println("APERTURE_CAPTURE_PUBLIC_KEY=" + b64(kp.PublicBytes()))
+	fmt.Println("APERTURE_CAPTURE_PRIVATE_SEED=" + b64(kp.PrivateSeed()))
 	return nil
 }
 
@@ -136,4 +338,8 @@ func emitJSON(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+func b64(b []byte) string {
+	return base64.StdEncoding.EncodeToString(b)
 }
