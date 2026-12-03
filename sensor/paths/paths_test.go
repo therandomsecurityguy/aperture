@@ -1,0 +1,90 @@
+package paths
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestRegistryInvariants(t *testing.T) {
+	seen := map[string]bool{}
+	for _, b := range KnownPaths {
+		if b.Slug == "" || b.Description == "" || b.Kind == "" {
+			t.Fatalf("bundle missing fields: %+v", b)
+		}
+		if seen[b.Slug] {
+			t.Fatalf("duplicate slug %s", b.Slug)
+		}
+		seen[b.Slug] = true
+		if len(b.Candidates) == 0 {
+			t.Fatalf("%s: no candidates", b.Slug)
+		}
+		for o, list := range b.Candidates {
+			if o != Darwin && o != Linux && o != Win32 {
+				t.Fatalf("%s: unknown OS %s", b.Slug, o)
+			}
+			for _, c := range list {
+				if !strings.Contains(c, "{home}") && !strings.Contains(c, "{appsup}") &&
+					!strings.Contains(c, "{appdata}") && !strings.Contains(c, "{localappdata}") &&
+					!strings.Contains(c, "{caches}") {
+					t.Fatalf("%s: candidate not templated: %s", b.Slug, c)
+				}
+			}
+		}
+	}
+}
+
+func TestWindowsCandidatesUseFromSlash(t *testing.T) {
+	p := ExpandFor("{home}/.claude/projects", Win32)
+	if strings.Contains(p, "/") {
+		t.Fatalf("windows path must use backslashes: %s", p)
+	}
+	if !strings.Contains(p, ".claude") {
+		t.Fatalf("unexpected expansion: %s", p)
+	}
+}
+
+func TestEnvOverride(t *testing.T) {
+	t.Setenv("APERTURE_TEST_HOME", "/custom/root")
+	got := ExpandFor("{env:APERTURE_TEST_HOME|{home}/.default}/sessions", Linux)
+	if got != "/custom/root/sessions" {
+		t.Fatalf("env override failed: %s", got)
+	}
+	t.Setenv("APERTURE_TEST_HOME", "")
+	got = ExpandFor("{env:APERTURE_TEST_HOME|{home}/.default}/sessions", Linux)
+	if !strings.HasSuffix(got, "/.default/sessions") {
+		t.Fatalf("default fallback failed: %s", got)
+	}
+}
+
+func TestResolveAllMultiInstall(t *testing.T) {
+	// Simulate a machine with the Claude Code projects dir present.
+	// os.UserHomeDir reads $HOME on unix but %USERPROFILE% on Windows —
+	// set both so the test runs on every CI OS.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".claude", "projects")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := ResolveAll("claude-code.projects")
+	if len(got) != 1 || got[0] != dir {
+		t.Fatalf("expected [%s], got %v", dir, got)
+	}
+	if Resolve("claude-code.projects") != dir {
+		t.Fatal("Resolve must return first existing candidate")
+	}
+	if Resolve("no-such-slug") != "" {
+		t.Fatal("unknown slug must resolve empty")
+	}
+}
+
+func TestVscodeFamilyMatrix(t *testing.T) {
+	m := vscodeFamilyExtTasks([]string{"ext.a", "ext.b"})
+	// 5 editors × 2 extensions; Windows has both AppData variants.
+	if len(m[Darwin]) != 10 || len(m[Linux]) != 10 || len(m[Win32]) != 20 {
+		t.Fatalf("matrix sizes wrong: %d/%d/%d", len(m[Darwin]), len(m[Linux]), len(m[Win32]))
+	}
+}

@@ -1,3 +1,9 @@
+# Sensor build artifacts
+sensor/bin/
+
+# Aperture local state
+.aperture/
+
 # Logs
 logs
 *.log
