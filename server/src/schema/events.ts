@@ -1,0 +1,158 @@
+/**
+ * Aperture normalized event schema v1 — the single source of truth for
+ * API/ingest shapes (house rule). The Go sensor mirrors these in
+ * sensor/contract/types.go; shared fixtures in contract/events/ are
+ * validated by BOTH pipelines. Schema changes update fixtures + both
+ * sides in the same commit.
+ *
+ * Security-first design: the action event is first-class.
+ *
+ * Privacy invariants encoded here:
+ *  - tool-call input is REDACTED and length-capped on device (≤500 chars)
+ *  - no raw prompt text field exists; only bounded features/hashes
+ *  - credential evidence is pattern + masked excerpt, never the value
+ */
+import { z } from 'zod';
+
+/** Coarse action kind. */
+export const ActionKindSchema = z.enum([
+  'bash', 'edit', 'write', 'read', 'search', 'fetch', 'mcp', 'agent', 'other',
+]);
+export type ActionKind = z.infer<typeof ActionKindSchema>;
+
+/** Consequence class (five-class taxonomy; org-overridable catalog). */
+export const ToolClassSchema = z.enum([
+  'read', 'write', 'destructive', 'sensitive', 'dangerous',
+]);
+export type ToolClass = z.infer<typeof ToolClassSchema>;
+
+/** Lethal-trifecta signals observable on device (plan §7). */
+export const RiskSignalSchema = z.enum([
+  'private_data_reach', 'untrusted_content', 'egress_path',
+  'secret_shaped_input', 'sensitive_path', 'remote_script_pipe',
+]);
+export type RiskSignal = z.infer<typeof RiskSignalSchema>;
+
+/**
+ * One agent tool invocation — the action-grain audit trail. Redacted and
+ * bounded ON DEVICE so raw secrets never ship or persist.
+ */
+export const ActionEventSchema = z.object({
+  /** Deterministic id: evt_<hash(session, turn, seq)> — dedup by design. */
+  eventId: z.string().regex(/^evt_[0-9a-f]{16,64}$/),
+  sessionId: z.string().min(1).max(200),
+  turnId: z.string().max(200).optional(),
+  /** Sequence within the turn (dedup key component). */
+  seq: z.number().int().nonnegative(),
+  ts: z.string().datetime({ offset: true }),
+  /** Tool name as the harness reports it (Bash, Edit, mcp__github__…). */
+  toolName: z.string().min(1).max(200),
+  kind: ActionKindSchema.default('other'),
+  toolClass: ToolClassSchema.default('read'),
+  /** Redacted, bounded primary argument (command line / path / host). */
+  input: z.string().max(500).optional(),
+  /** Egress target host when the action reaches the network (no path/query). */
+  targetHost: z.string().max(253).optional(),
+  /** File path touched, when applicable (bounded). */
+  targetPath: z.string().max(1024).optional(),
+  riskSignals: z.array(RiskSignalSchema).max(8).optional(),
+});
+export type ActionEvent = z.infer<typeof ActionEventSchema>;
+
+/** Attribution stamped by the sensor at push time. */
+export const AttributionSchema = z.object({
+  userEmail: z.string().email(),
+  machineId: z.string().min(1).max(128),
+  hostname: z.string().min(1).max(253),
+  /** First-class agent identity: harness slug + instance/profile. */
+  agentId: z.string().min(1).max(200),
+  toolSlug: z.string().min(1).max(100),
+});
+export type Attribution = z.infer<typeof AttributionSchema>;
+
+/** Per-turn model usage (no prompt text — privacy invariant). */
+export const TurnSchema = z.object({
+  turnId: z.string().min(1).max(200),
+  ts: z.string().datetime({ offset: true }),
+  modelProvider: z.string().max(100).optional(),
+  modelSlug: z.string().max(120).optional(),
+  inputTokens: z.number().int().nonnegative().default(0),
+  outputTokens: z.number().int().nonnegative().default(0),
+  cacheReadTokens: z.number().int().nonnegative().default(0),
+  cacheWriteTokens: z.number().int().nonnegative().default(0),
+  toolCallCount: z.number().int().nonnegative().optional(),
+});
+export type Turn = z.infer<typeof TurnSchema>;
+
+/**
+ * A session observed on device. Prompt content NEVER appears here —
+ * only non-reversible features when the adapter derives them.
+ */
+export const SessionSchema = z.object({
+  /** Stable id: sess_<hash(tool, external_id)> — upsert/merge on conflict. */
+  sessionId: z.string().regex(/^sess_[0-9a-f]{16,64}$/),
+  externalSessionId: z.string().min(1).max(200),
+  attribution: AttributionSchema,
+  startedAt: z.string().datetime({ offset: true }),
+  endedAt: z.string().datetime({ offset: true }).optional(),
+  repoRemote: z.string().max(500).optional(),
+  gitBranch: z.string().max(250).optional(),
+  turns: z.array(TurnSchema).max(2000),
+  actions: z.array(ActionEventSchema).max(5000),
+  tags: z.array(z.string().max(200)).max(50).optional(),
+});
+export type Session = z.infer<typeof SessionSchema>;
+
+/** MCP server observation — names/hosts/env KEYS, never values. */
+export const McpServerObservationSchema = z.object({
+  tool: z.string().min(1).max(100),
+  name: z.string().min(1).max(200),
+  transport: z.enum(['stdio', 'http', 'sse', 'unknown']),
+  command: z.string().max(200).optional(),
+  urlHost: z.string().max(253).optional(),
+  envKeys: z.array(z.string().max(200)).max(50).optional(),
+  hasInlineSecret: z.boolean(),
+  source: z.string().max(1024),
+});
+export type McpServerObservation = z.infer<typeof McpServerObservationSchema>;
+
+/** Credential exposure — REDACTED evidence only, never the raw secret. */
+export const SecretExposureSchema = z.object({
+  source: z.string().max(1024),
+  pattern: z.string().max(100),
+  /** Masked excerpt like `ghp_…a4f2` — bounded, never the value. */
+  redacted: z
+    .string()
+    .max(64)
+    // Privacy canary: a masked excerpt always carries the ellipsis marker.
+    // A "redacted" field without it is presumed raw and rejected.
+    .refine((s) => s.includes('…'), 'redacted evidence must be masked (contain …)'),
+  worldReadable: z.boolean(),
+});
+export type SecretExposure = z.infer<typeof SecretExposureSchema>;
+
+/** Installed-tool observation (presence metadata only). */
+export const InventoryItemSchema = z.object({
+  toolSlug: z.string().min(1).max(100),
+  detectedVia: z.enum([
+    'binary', 'app_bundle', 'vscode_extension', 'ide_extension',
+    'browser_extension', 'data_path', 'config_path',
+  ]),
+  detail: z.string().max(1024),
+  version: z.string().max(128).optional(),
+  lastActivityAt: z.string().datetime({ offset: true }).optional(),
+});
+export type InventoryItem = z.infer<typeof InventoryItemSchema>;
+
+/** One push batch from a sensor. Every payload is ALSO sealed (ML-KEM). */
+export const IngestBatchSchema = z.object({
+  batchId: z.string().min(1).max(128),
+  schemaVersion: z.literal(1),
+  attribution: AttributionSchema,
+  pushedAt: z.string().datetime({ offset: true }),
+  sessions: z.array(SessionSchema).max(500),
+  mcpServers: z.array(McpServerObservationSchema).max(200).optional(),
+  secretExposures: z.array(SecretExposureSchema).max(200).optional(),
+  inventory: z.array(InventoryItemSchema).max(500).optional(),
+});
+export type IngestBatch = z.infer<typeof IngestBatchSchema>;

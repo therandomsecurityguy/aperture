@@ -1,0 +1,300 @@
+// Package contract mirrors server/src/schema/events.ts (Zod is the single
+// source of truth). Shared fixtures in contract/events/ are validated by
+// BOTH pipelines — schema drift is a build failure, not a runtime surprise.
+package contract
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// ActionEvent is one redacted, bounded agent tool invocation.
+type ActionEvent struct {
+	EventID     string   `json:"eventId"`
+	SessionID   string   `json:"sessionId"`
+	TurnID      string   `json:"turnId,omitempty"`
+	Seq         int      `json:"seq"`
+	TS          string   `json:"ts"`
+	ToolName    string   `json:"toolName"`
+	Kind        string   `json:"kind"`
+	ToolClass   string   `json:"toolClass"`
+	Input       string   `json:"input,omitempty"`
+	TargetHost  string   `json:"targetHost,omitempty"`
+	TargetPath  string   `json:"targetPath,omitempty"`
+	RiskSignals []string `json:"riskSignals,omitempty"`
+}
+
+// Attribution is stamped by the sensor at push time.
+type Attribution struct {
+	UserEmail string `json:"userEmail"`
+	MachineID string `json:"machineId"`
+	Hostname  string `json:"hostname"`
+	AgentID   string `json:"agentId"`
+	ToolSlug  string `json:"toolSlug"`
+}
+
+// Turn is per-turn model usage (no prompt text — privacy invariant).
+type Turn struct {
+	TurnID          string `json:"turnId"`
+	TS              string `json:"ts"`
+	ModelProvider   string `json:"modelProvider,omitempty"`
+	ModelSlug       string `json:"modelSlug,omitempty"`
+	InputTokens     int64  `json:"inputTokens"`
+	OutputTokens    int64  `json:"outputTokens"`
+	CacheReadTokens int64  `json:"cacheReadTokens"`
+	CacheWriteTokens int64 `json:"cacheWriteTokens"`
+	ToolCallCount   *int   `json:"toolCallCount,omitempty"`
+}
+
+// Session is a device-observed session with its action-grain audit trail.
+type Session struct {
+	SessionID         string        `json:"sessionId"`
+	ExternalSessionID string        `json:"externalSessionId"`
+	Attribution       Attribution   `json:"attribution"`
+	StartedAt         string        `json:"startedAt"`
+	EndedAt           string        `json:"endedAt,omitempty"`
+	RepoRemote        string        `json:"repoRemote,omitempty"`
+	GitBranch         string        `json:"gitBranch,omitempty"`
+	Turns             []Turn        `json:"turns"`
+	Actions           []ActionEvent `json:"actions"`
+	Tags              []string      `json:"tags,omitempty"`
+}
+
+// McpServerObservation carries names/hosts/env KEYS — never values.
+type McpServerObservation struct {
+	Tool            string   `json:"tool"`
+	Name            string   `json:"name"`
+	Transport       string   `json:"transport"`
+	Command         string   `json:"command,omitempty"`
+	URLHost         string   `json:"urlHost,omitempty"`
+	EnvKeys         []string `json:"envKeys,omitempty"`
+	HasInlineSecret bool     `json:"hasInlineSecret"`
+	Source          string   `json:"source"`
+}
+
+// SecretExposure is redacted evidence only — never the raw secret.
+type SecretExposure struct {
+	Source        string `json:"source"`
+	Pattern       string `json:"pattern"`
+	Redacted      string `json:"redacted"`
+	WorldReadable bool   `json:"worldReadable"`
+}
+
+// InventoryItem is presence metadata for an installed AI tool.
+type InventoryItem struct {
+	ToolSlug       string `json:"toolSlug"`
+	DetectedVia    string `json:"detectedVia"`
+	Detail         string `json:"detail"`
+	Version        string `json:"version,omitempty"`
+	LastActivityAt string `json:"lastActivityAt,omitempty"`
+}
+
+// IngestBatch is one sensor push. Transport is additionally ML-KEM sealed.
+type IngestBatch struct {
+	BatchID         string                 `json:"batchId"`
+	SchemaVersion   int                    `json:"schemaVersion"`
+	Attribution     Attribution            `json:"attribution"`
+	PushedAt        string                 `json:"pushedAt"`
+	Sessions        []Session              `json:"sessions"`
+	McpServers      []McpServerObservation `json:"mcpServers,omitempty"`
+	SecretExposures []SecretExposure       `json:"secretExposures,omitempty"`
+	Inventory       []InventoryItem        `json:"inventory,omitempty"`
+}
+
+var (
+	evtIDRe  = regexp.MustCompile(`^evt_[0-9a-f]{16,64}$`)
+	sessIDRe = regexp.MustCompile(`^sess_[0-9a-f]{16,64}$`)
+
+	actionKinds = setOf("bash", "edit", "write", "read", "search", "fetch", "mcp", "agent", "other")
+	toolClasses = setOf("read", "write", "destructive", "sensitive", "dangerous")
+	riskSignals = setOf("private_data_reach", "untrusted_content", "egress_path",
+		"secret_shaped_input", "sensitive_path", "remote_script_pipe")
+	transports  = setOf("stdio", "http", "sse", "unknown")
+	detectedVia = setOf("binary", "app_bundle", "vscode_extension", "ide_extension",
+		"browser_extension", "data_path", "config_path")
+)
+
+func setOf(xs ...string) map[string]bool {
+	m := make(map[string]bool, len(xs))
+	for _, x := range xs {
+		m[x] = true
+	}
+	return m
+}
+
+// Validate checks an ingest batch against schema v1 — the Go mirror of the
+// server's Zod validation. Bounds match server/src/schema/events.ts exactly.
+func Validate(b *IngestBatch) error {
+	if b.BatchID == "" || len(b.BatchID) > 128 {
+		return fmt.Errorf("batchId: required, ≤128 chars")
+	}
+	if b.SchemaVersion != 1 {
+		return fmt.Errorf("schemaVersion: must be 1, got %d", b.SchemaVersion)
+	}
+	if err := validateAttribution(&b.Attribution); err != nil {
+		return fmt.Errorf("attribution: %w", err)
+	}
+	if err := validateTS(b.PushedAt); err != nil {
+		return fmt.Errorf("pushedAt: %w", err)
+	}
+	if len(b.Sessions) > 500 {
+		return fmt.Errorf("sessions: max 500, got %d", len(b.Sessions))
+	}
+	for i := range b.Sessions {
+		if err := validateSession(&b.Sessions[i]); err != nil {
+			return fmt.Errorf("sessions[%d]: %w", i, err)
+		}
+	}
+	if len(b.McpServers) > 200 {
+		return fmt.Errorf("mcpServers: max 200")
+	}
+	for i, m := range b.McpServers {
+		if m.Tool == "" || m.Name == "" || !transports[m.Transport] || m.Source == "" {
+			return fmt.Errorf("mcpServers[%d]: tool/name/transport/source invalid", i)
+		}
+		if len(m.EnvKeys) > 50 {
+			return fmt.Errorf("mcpServers[%d]: envKeys max 50", i)
+		}
+	}
+	if len(b.SecretExposures) > 200 {
+		return fmt.Errorf("secretExposures: max 200")
+	}
+	for i, s := range b.SecretExposures {
+		if s.Source == "" || s.Pattern == "" || len(s.Redacted) > 64 {
+			return fmt.Errorf("secretExposures[%d]: source/pattern required, redacted ≤64", i)
+		}
+		// Privacy canary: masked excerpt must carry the ellipsis marker;
+		// a "redacted" field without it is presumed raw and rejected.
+		if !strings.Contains(s.Redacted, "…") {
+			return fmt.Errorf("secretExposures[%d]: redacted evidence must be masked (contain …)", i)
+		}
+	}
+	if len(b.Inventory) > 500 {
+		return fmt.Errorf("inventory: max 500")
+	}
+	for i, it := range b.Inventory {
+		if it.ToolSlug == "" || !detectedVia[it.DetectedVia] || it.Detail == "" {
+			return fmt.Errorf("inventory[%d]: toolSlug/detectedVia/detail invalid", i)
+		}
+	}
+	return nil
+}
+
+func validateAttribution(a *Attribution) error {
+	if a.UserEmail == "" || a.MachineID == "" || a.Hostname == "" || a.AgentID == "" || a.ToolSlug == "" {
+		return fmt.Errorf("userEmail/machineId/hostname/agentId/toolSlug all required")
+	}
+	return nil
+}
+
+func validateTS(s string) error {
+	if _, err := time.Parse(time.RFC3339, s); err != nil {
+		return fmt.Errorf("invalid RFC3339 timestamp %q", s)
+	}
+	return nil
+}
+
+func validateSession(s *Session) error {
+	if !sessIDRe.MatchString(s.SessionID) {
+		return fmt.Errorf("sessionId %q must match sess_<hex16-64>", s.SessionID)
+	}
+	if s.ExternalSessionID == "" || len(s.ExternalSessionID) > 200 {
+		return fmt.Errorf("externalSessionId: required, ≤200")
+	}
+	if err := validateAttribution(&s.Attribution); err != nil {
+		return err
+	}
+	if err := validateTS(s.StartedAt); err != nil {
+		return fmt.Errorf("startedAt: %w", err)
+	}
+	if s.EndedAt != "" {
+		if err := validateTS(s.EndedAt); err != nil {
+			return fmt.Errorf("endedAt: %w", err)
+		}
+	}
+	if len(s.Turns) > 2000 {
+		return fmt.Errorf("turns: max 2000")
+	}
+	for i, t := range s.Turns {
+		if t.TurnID == "" {
+			return fmt.Errorf("turns[%d]: turnId required", i)
+		}
+		if err := validateTS(t.TS); err != nil {
+			return fmt.Errorf("turns[%d].ts: %w", i, err)
+		}
+		if t.InputTokens < 0 || t.OutputTokens < 0 || t.CacheReadTokens < 0 || t.CacheWriteTokens < 0 {
+			return fmt.Errorf("turns[%d]: token counts must be nonnegative", i)
+		}
+	}
+	if len(s.Actions) > 5000 {
+		return fmt.Errorf("actions: max 5000")
+	}
+	for i := range s.Actions {
+		if err := validateAction(&s.Actions[i]); err != nil {
+			return fmt.Errorf("actions[%d]: %w", i, err)
+		}
+	}
+	if len(s.Tags) > 50 {
+		return fmt.Errorf("tags: max 50")
+	}
+	return nil
+}
+
+func validateAction(a *ActionEvent) error {
+	if !evtIDRe.MatchString(a.EventID) {
+		return fmt.Errorf("eventId %q must match evt_<hex16-64>", a.EventID)
+	}
+	if a.SessionID == "" || a.ToolName == "" || len(a.ToolName) > 200 {
+		return fmt.Errorf("sessionId/toolName required, toolName ≤200")
+	}
+	if a.Seq < 0 {
+		return fmt.Errorf("seq must be nonnegative")
+	}
+	if err := validateTS(a.TS); err != nil {
+		return fmt.Errorf("ts: %w", err)
+	}
+	if !actionKinds[a.Kind] {
+		return fmt.Errorf("kind %q not in taxonomy", a.Kind)
+	}
+	if !toolClasses[a.ToolClass] {
+		return fmt.Errorf("toolClass %q not in taxonomy", a.ToolClass)
+	}
+	if len(a.Input) > 500 {
+		return fmt.Errorf("input: max 500 chars (on-device redaction bound)")
+	}
+	if len(a.TargetHost) > 253 || len(a.TargetPath) > 1024 {
+		return fmt.Errorf("targetHost ≤253 / targetPath ≤1024")
+	}
+	if len(a.RiskSignals) > 8 {
+		return fmt.Errorf("riskSignals: max 8")
+	}
+	for _, rs := range a.RiskSignals {
+		if !riskSignals[rs] {
+			return fmt.Errorf("riskSignal %q not in taxonomy", rs)
+		}
+	}
+	return nil
+}
+
+// LoadBatch reads and validates a fixture file.
+func LoadBatch(path string) (*IngestBatch, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var b IngestBatch
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := Validate(&b); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &b, nil
+}
