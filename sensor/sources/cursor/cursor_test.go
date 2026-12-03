@@ -4,12 +4,12 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	_ "modernc.org/sqlite"
 
 	"github.com/aperture-security/aperture/sensor/contract"
+	"github.com/aperture-security/aperture/sensor/paths"
 	"github.com/aperture-security/aperture/sensor/sources"
 )
 
@@ -24,11 +24,9 @@ func TestScanComposerMetadata(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	// Match the host OS layout (macOS: Application Support; Linux: .config).
-	dir := filepath.Join(home, ".config", "Cursor", "User", "globalStorage")
-	if runtime.GOOS == "darwin" {
-		dir = filepath.Join(home, "Library", "Application Support", "Cursor", "User", "globalStorage")
-	}
+	// Match the host OS layout via the registry's own expansion so the
+	// test tracks production path resolution on every platform.
+	dir := paths.ExpandFor("{appsup}/Cursor/User/globalStorage", paths.CurrentOS())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
