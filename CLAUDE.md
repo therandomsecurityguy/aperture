@@ -16,6 +16,8 @@ sensor/    Go module (go 1.27) — endpoint sensor
   collector/ Schedule install + self-heal (launchd/systemd/schtasks)
   state/     SQLite cursors + outbox (advance only on server ack)
   push/      Sealed push client (fail-closed without ingest key)
+  enforce/   Decision point (fail-closed; kill switch mid-flight)
+  mcpproxy/  MCP stdio shim — gates tools/call before forwarding
   contract/  Go mirror of the server Zod schema + fixture validation
   cmd/       aperture-sensor CLI; gen-vectors (interop harness, test-only)
 server/    TypeScript ESM (strict) — central server
@@ -86,6 +88,11 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
   cleanup to the fixture's own machine/ids; per-run batch ids (the
   ledger is global); clear fixture findings on setup (fingerprints are
   stable across runs). Never assert global counts or wipe whole tables.
+- **Enforcement is opt-in and fail-closed.** Missing class, unknown
+  rule, stale policy cache, malformed request ⇒ hold. The kill switch
+  (agent revoke / global halt) blocks the NEXT call even in observe
+  mode — it is an operator action, not a policy projection. Observe
+  mode allows execution but records would_* in the reason.
 - **Capture is ciphertext-only end to end.** The sensor seals on device;
   the ingest/capture APIs reject anything that isn't seal-v1 (magic
   check); the DB stores locators, never content; retrieval needs the
