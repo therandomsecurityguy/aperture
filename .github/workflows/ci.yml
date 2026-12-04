@@ -10,6 +10,7 @@ on:
   pull_request:
   schedule:
     - cron: '0 6 * * *' # nightly full matrix (06:00 UTC)
+  workflow_dispatch: # manual runs (e.g. verify the self-hosted runner)
 
 concurrency:
   group: ci-${{ github.ref }}
