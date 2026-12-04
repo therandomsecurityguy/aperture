@@ -20,7 +20,7 @@ Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 
 | Component | What exists |
 |---|---|
-| `sensor/` (Go) | PQC crypto; cross-OS path registry; 7 adapters; discovery scanners; on-device redaction; cursors/outbox; lossless sealed push; background collector; sealed capture upload; **opt-in enforcement** — loopback decision endpoint (`enforce`, fail-closed, kill switch) + MCP stdio proxy shim (`mcp-proxy`, per-agent tool scoping) |
+| `sensor/` (Go) | PQC crypto; cross-OS path registry; 7 adapters; discovery scanners; on-device redaction; cursors/outbox; lossless sealed push; background collector; sealed capture upload; opt-in enforcement (decision endpoint + kill switch + MCP proxy with **result redaction**); **decoy planting/watch** (canary reads/removals reported) |
 | `server/` (TypeScript) | Zod event schema v1; PQC crypto; sealed ingest; collector health; Postgres persistence; identity graph + Agent 360; findings engine; observe-mode policy + projections; dashboard; RBAC + exports; Slack alerts; governance (holds, decoys, reviews); sealed capture; **enforcement control plane** — revocations + global halt, audit-logged, distributed to sensors on a 60s TTL |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
@@ -65,7 +65,9 @@ sensor/          Go module — the endpoint sensor (single static binary target)
   capture/       Opt-in sealed transcript upload (fail-closed without key)
   enforce/       Loopback decision point: class policy, trifecta, kill
                  switch, stale-cache fail-closed, hook response shapes
-  mcpproxy/      MCP stdio enforcement shim (tools/call gating, scoping)
+  mcpproxy/      MCP stdio enforcement shim (tools/call gating, scoping,
+                 sensitive-field result redaction)
+  decoy/         Canary planting + read/removal watch (fingerprint only)
   contract/      Fixture loader/validator mirroring server Zod schema
 server/          TypeScript (ESM, strict) — central server
   src/schema/    Zod event schema v1 (single source of truth for API shapes)

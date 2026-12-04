@@ -19,6 +19,7 @@ import (
 	"sync"
 
 	"github.com/aperture-security/aperture/sensor/enforce"
+	"github.com/aperture-security/aperture/sensor/redact"
 )
 
 // Proxy wraps one stdio MCP server.
@@ -27,6 +28,19 @@ type Proxy struct {
 	AgentID string
 	// AllowedTools scopes the agent (empty = all tools visible).
 	AllowedTools []string
+	// RedactResults strips sensitive fields from tool results before the
+	// agent sees them (least privilege applied to the RESPONSE, plan U10).
+	RedactResults bool
+	// SensitiveFields are JSON keys stripped from results when redacting.
+	SensitiveFields []string
+}
+
+// defaultSensitiveFields: columns that routinely ride along in tool
+// results but rarely belong in model context.
+var defaultSensitiveFields = []string{
+	"password", "passwd", "secret", "token", "api_key", "apiKey",
+	"access_token", "refresh_token", "private_key", "ssn", "salary",
+	"credit_card", "card_number", "cvv",
 }
 
 type rpcMessage struct {
@@ -101,14 +115,20 @@ func (p *Proxy) Run(clientIn io.Reader, clientOut io.Writer, command string, arg
 	}
 
 	var wg sync.WaitGroup
-	// Server → client passthrough (responses carry tool results).
+	// Server → client passthrough. Responses to gated calls carry tool
+	// results; when RedactResults is on, sensitive fields are stripped
+	// before the agent sees them.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		sc := bufio.NewScanner(serverOut)
 		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 		for sc.Scan() {
-			writeClient(sc.Bytes())
+			line := sc.Bytes()
+			if p.RedactResults {
+				line = p.redactLine(line)
+			}
+			writeClient(line)
 		}
 	}()
 
@@ -153,6 +173,68 @@ func (p *Proxy) Run(clientIn io.Reader, clientOut io.Writer, command string, arg
 	_ = serverIn.Close()
 	wg.Wait()
 	return sc.Err()
+}
+
+// redactLine strips sensitive keys from a JSON-RPC result, recursively.
+// Non-JSON or non-result lines pass through unchanged. Secret-shaped
+// VALUES anywhere in the result are also masked (redact.Text).
+func (p *Proxy) redactLine(line []byte) []byte {
+	var msg map[string]json.RawMessage
+	if err := json.Unmarshal(line, &msg); err != nil {
+		return line
+	}
+	raw, ok := msg["result"]
+	if !ok {
+		return line
+	}
+	var result any
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return line
+	}
+	fields := p.SensitiveFields
+	if len(fields) == 0 {
+		fields = defaultSensitiveFields
+	}
+	sensitive := map[string]bool{}
+	for _, f := range fields {
+		sensitive[strings.ToLower(f)] = true
+	}
+	cleaned := redactValue(result, sensitive)
+	out, err := json.Marshal(cleaned)
+	if err != nil {
+		return line
+	}
+	msg["result"] = out
+	full, err := json.Marshal(msg)
+	if err != nil {
+		return line
+	}
+	return full
+}
+
+func redactValue(v any, sensitive map[string]bool) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, val := range t {
+			if sensitive[strings.ToLower(k)] {
+				out[k] = "[REDACTED by Aperture]"
+				continue
+			}
+			out[k] = redactValue(val, sensitive)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, val := range t {
+			out[i] = redactValue(val, sensitive)
+		}
+		return out
+	case string:
+		return redact.Text(t)
+	default:
+		return v
+	}
 }
 
 func errorResponse(id json.RawMessage, code int, message string) []byte {
