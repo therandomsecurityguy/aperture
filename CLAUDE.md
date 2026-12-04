@@ -17,7 +17,10 @@ sensor/    Go module (go 1.27) — endpoint sensor
   state/     SQLite cursors + outbox (advance only on server ack)
   push/      Sealed push client (fail-closed without ingest key)
   enforce/   Decision point (fail-closed; kill switch mid-flight)
-  mcpproxy/  MCP stdio shim — gates tools/call before forwarding
+  mcpproxy/  MCP stdio shim — gates tools/call before forwarding;
+             RedactResults strips sensitive fields from responses
+  decoy/     Plant server-minted canaries; watch reads/removals;
+             only fingerprints persist locally, never values
   contract/  Go mirror of the server Zod schema + fixture validation
   cmd/       aperture-sensor CLI; gen-vectors (interop harness, test-only)
 server/    TypeScript ESM (strict) — central server
@@ -89,6 +92,10 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
   cleanup to the fixture's own machine/ids; per-run batch ids (the
   ledger is global); clear fixture findings on setup (fingerprints are
   stable across runs). Never assert global counts or wipe whole tables.
+- **Decoy planting never clobbers real files** (refuses existing paths),
+  plants 0600, and retains only fingerprints in local state. A read
+  (atime past plant) or removal is an observable event reported by
+  fingerprint — the value never ships.
 - **Policy sync never weakens silently.** An empty/failed bundle is
   refused (cached policy intact); the cache TTL then fails closed into
   holds. Revocations distribute on a ≤60s TTL and apply mid-flight.

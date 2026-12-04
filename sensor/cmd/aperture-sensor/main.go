@@ -5,10 +5,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/collector"
 	"github.com/aperture-security/aperture/sensor/contract"
 	"github.com/aperture-security/aperture/sensor/crypto"
+	"github.com/aperture-security/aperture/sensor/decoy"
 	"github.com/aperture-security/aperture/sensor/enforce"
 	"github.com/aperture-security/aperture/sensor/mcpproxy"
 	"github.com/aperture-security/aperture/sensor/paths"
@@ -42,6 +45,9 @@ Usage:
                                               background push schedule (launchd/systemd/schtasks)
   aperture-sensor enforce [--port N]          loopback decision endpoint (opt-in, fail-closed)
   aperture-sensor mcp-proxy -- <cmd> [args…]  MCP stdio enforcement shim (opt-in)
+  aperture-sensor decoy plant --id ID --path P --value V --fingerprint F
+                                              plant a server-minted canary (value used once)
+  aperture-sensor decoy check                 report canary reads/removals to the server
   aperture-sensor paths [--json] [--all]      discover known source paths
   aperture-sensor doctor                      config / sources / state health
   aperture-sensor capture keygen              generate an ML-KEM-1024 capture keypair
@@ -73,6 +79,8 @@ func main() {
 		err = cmdEnforce(args[1:])
 	case "mcp-proxy":
 		err = cmdMcpProxy(args[1:])
+	case "decoy":
+		err = cmdDecoy(args[1:])
 	case "paths":
 		err = cmdPaths(args[1:])
 	case "doctor":
@@ -423,8 +431,66 @@ func cmdMcpProxy(args []string) error {
 			agentID = args[i+1]
 		}
 	}
-	p := &mcpproxy.Proxy{Engine: enforce.NewEngine(nil), AgentID: agentID}
+	p := &mcpproxy.Proxy{Engine: enforce.NewEngine(nil), AgentID: agentID, RedactResults: true}
 	return p.Run(os.Stdin, os.Stdout, args[sep+1], args[sep+2:])
+}
+
+func cmdDecoy(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("decoy: plant|check")
+	}
+	statePath := filepath.Join(stateDir(), "decoys.json")
+	st, err := decoy.Load(statePath)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "plant":
+		fs := flag.NewFlagSet("decoy plant", flag.ContinueOnError)
+		id := fs.String("id", "", "decoy id from the server")
+		path := fs.String("path", "", "plant path")
+		value := fs.String("value", "", "canary value (shown once by the server)")
+		fp := fs.String("fingerprint", "", "salted fingerprint from the server")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *id == "" || *path == "" || *value == "" || *fp == "" {
+			return fmt.Errorf("decoy plant: --id --path --value --fingerprint all required")
+		}
+		if err := st.PlantFile(*id, *path, *value, *fp); err != nil {
+			return err
+		}
+		if err := st.Save(statePath); err != nil {
+			return err
+		}
+		fmt.Printf("planted %s at %s (value not retained)\n", *id, *path)
+		return nil
+	case "check":
+		touches := st.Check()
+		if len(touches) == 0 {
+			fmt.Println("no canary activity")
+			return nil
+		}
+		server := os.Getenv("APERTURE_SERVER_URL")
+		token := os.Getenv("APERTURE_TOKEN")
+		for _, t := range touches {
+			fmt.Printf("canary touched: %s (%s)\n", t.DecoyID, t.Path)
+			if server != "" && token != "" {
+				body, _ := json.Marshal(map[string]string{
+					"fingerprint": t.Fingerprint, "machineId": sources.MachineID(), "path": t.Path,
+				})
+				resp, err := http.Post(server+"/api/v1/decoys/check", "application/json", bytes.NewReader(body))
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "warning: decoy report:", err)
+					continue
+				}
+				resp.Body.Close()
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("decoy: unknown subcommand %q", args[0])
+	}
 }
 
 func cmdDoctor() error {
