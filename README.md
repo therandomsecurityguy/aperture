@@ -20,7 +20,7 @@ Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 
 | Component | What exists |
 |---|---|
-| `sensor/` (Go) | PQC crypto module; cross-OS path registry; **7 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Copilot CLI, Goose); discovery scanners (MCP, credentials, inventory, hooks, skills); on-device redaction; SQLite cursors/outbox; lossless sealed push; background collector (launchd / systemd / Scheduled Task, self-heal, checkin); **opt-in sealed capture upload** (ML-KEM on device, fail-closed) |
+| `sensor/` (Go) | PQC crypto; cross-OS path registry; 7 adapters; discovery scanners; on-device redaction; cursors/outbox; lossless sealed push; background collector; sealed capture upload; **opt-in enforcement** — loopback decision endpoint (`enforce`, fail-closed, kill switch) + MCP stdio proxy shim (`mcp-proxy`, per-agent tool scoping) |
 | `server/` (TypeScript) | Zod event schema v1; PQC crypto; sealed ingest (dedup, fail-closed); collector health; Postgres persistence; agent identity graph + Agent 360; findings engine; observe-mode policy + projections; dashboard; RBAC + export registry; Slack alerts (episode dedup); **governance** — approval holds (TTL, audit-logged decisions), decoy credentials (fingerprint-only), access reviews (frozen scope snapshots, owner attestation) |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
@@ -63,6 +63,9 @@ sensor/          Go module — the endpoint sensor (single static binary target)
   state/         SQLite cursors + push outbox (ack-gated watermarks)
   push/          Lossless sealed push client (ML-KEM app-layer seal mandatory)
   capture/       Opt-in sealed transcript upload (fail-closed without key)
+  enforce/       Loopback decision point: class policy, trifecta, kill
+                 switch, stale-cache fail-closed, hook response shapes
+  mcpproxy/      MCP stdio enforcement shim (tools/call gating, scoping)
   contract/      Fixture loader/validator mirroring server Zod schema
 server/          TypeScript (ESM, strict) — central server
   src/schema/    Zod event schema v1 (single source of truth for API shapes)

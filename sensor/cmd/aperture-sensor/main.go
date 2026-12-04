@@ -16,6 +16,8 @@ import (
 	"github.com/aperture-security/aperture/sensor/collector"
 	"github.com/aperture-security/aperture/sensor/contract"
 	"github.com/aperture-security/aperture/sensor/crypto"
+	"github.com/aperture-security/aperture/sensor/enforce"
+	"github.com/aperture-security/aperture/sensor/mcpproxy"
 	"github.com/aperture-security/aperture/sensor/paths"
 	"github.com/aperture-security/aperture/sensor/push"
 	"github.com/aperture-security/aperture/sensor/scan"
@@ -38,6 +40,8 @@ Usage:
   aperture-sensor push [--dry-run]            scan and push to the central server
   aperture-sensor collector install|status|repair|uninstall
                                               background push schedule (launchd/systemd/schtasks)
+  aperture-sensor enforce [--port N]          loopback decision endpoint (opt-in, fail-closed)
+  aperture-sensor mcp-proxy -- <cmd> [args…]  MCP stdio enforcement shim (opt-in)
   aperture-sensor paths [--json] [--all]      discover known source paths
   aperture-sensor doctor                      config / sources / state health
   aperture-sensor capture keygen              generate an ML-KEM-1024 capture keypair
@@ -65,6 +69,10 @@ func main() {
 		err = cmdPush(args[1:])
 	case "collector":
 		err = cmdCollector(args[1:])
+	case "enforce":
+		err = cmdEnforce(args[1:])
+	case "mcp-proxy":
+		err = cmdMcpProxy(args[1:])
 	case "paths":
 		err = cmdPaths(args[1:])
 	case "doctor":
@@ -364,6 +372,49 @@ func cmdCollector(args []string) error {
 	default:
 		return fmt.Errorf("collector: unknown subcommand %q", args[0])
 	}
+}
+
+func cmdEnforce(args []string) error {
+	fs := flag.NewFlagSet("enforce", flag.ContinueOnError)
+	port := fs.Int("port", 8790, "loopback port")
+	mode := fs.String("mode", "enforce", "off | observe | enforce")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	p := enforce.DefaultPolicy()
+	p.Mode = *mode
+	e := enforce.NewEngine(p)
+	token := os.Getenv("APERTURE_ENFORCE_TOKEN")
+	addr, stop, err := e.Serve(token, *port)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	fmt.Printf("enforcement endpoint: http://%s/decide (mode=%s, fail-closed)\n", addr, *mode)
+	// Block until interrupted.
+	select {}
+}
+
+func cmdMcpProxy(args []string) error {
+	// Everything after -- is the upstream MCP server command.
+	sep := -1
+	for i, a := range args {
+		if a == "--" {
+			sep = i
+			break
+		}
+	}
+	if sep < 0 || sep == len(args)-1 {
+		return fmt.Errorf("mcp-proxy: usage: mcp-proxy [--agent ID] -- <command> [args…]")
+	}
+	agentID := "mcp:default"
+	for i := 0; i < sep-1; i++ {
+		if args[i] == "--agent" {
+			agentID = args[i+1]
+		}
+	}
+	p := &mcpproxy.Proxy{Engine: enforce.NewEngine(nil), AgentID: agentID}
+	return p.Run(os.Stdin, os.Stdout, args[sep+1], args[sep+2:])
 }
 
 func cmdDoctor() error {
