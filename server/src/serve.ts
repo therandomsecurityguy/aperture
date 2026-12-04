@@ -17,6 +17,8 @@ import { persistBatch, persistCheckin } from './db/persist.js';
 import { findingsRoutes } from './findings/api.js';
 import { rebuildIdentityGraph } from './findings/identity.js';
 import { runDetections } from './findings/engine.js';
+import { evaluateNewActions, projectionReport, DEFAULT_POLICY } from './policy/engine.js';
+import { dashboardRoutes } from './dashboard/dashboard.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -58,8 +60,9 @@ async function main(): Promise<void> {
             // Derived planes refresh after new data lands (idempotent).
             const identity = await rebuildIdentityGraph(db);
             const detections = await runDetections(db);
+            const policy = await evaluateNewActions(db, DEFAULT_POLICY);
             console.log(
-              `derived: ${identity.agents} agents, ${identity.edges} edges; findings +${detections.created} new / ${detections.recurred} recurring`,
+              `derived: ${identity.agents} agents, ${identity.edges} edges; findings +${detections.created} new / ${detections.recurred} recurring; policy ${policy.evaluated} evaluated`,
             );
           }
         } else {
@@ -92,6 +95,14 @@ async function main(): Promise<void> {
   if (db) {
     const pgDb = db;
     app.route('/', findingsRoutes({ db: pgDb, tokens: new Set(tokens) }));
+    app.route('/', dashboardRoutes(pgDb));
+    app.get('/api/v1/policy/projection', async (c) => {
+      const auth = c.req.header('Authorization') ?? '';
+      if (!tokens.includes(auth.startsWith('Bearer ') ? auth.slice(7) : '')) {
+        return c.json({ error: 'unauthorized' }, 401);
+      }
+      return c.json(await projectionReport(pgDb, DEFAULT_POLICY));
+    });
     app.get('/api/v1/sessions', async (c) => {
       const limit = Math.min(Number(c.req.query('limit') ?? 50), 200);
       const rows = await pgDb.select().from(sessions).orderBy(desc(sessions.startedAt)).limit(limit);

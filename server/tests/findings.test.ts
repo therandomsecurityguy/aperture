@@ -73,9 +73,19 @@ describe.skipIf(!url)('findings engine + identity graph', () => {
     const opened = await openDb(url!);
     db = opened.db;
     close = opened.close;
-    for (const t of [auditLog, findings, identityEdges, agents, actionEvents, turns, sessions, agentHooks, mcpServers, credentialFindings, ingestBatches]) {
-      await db.delete(t);
-    }
+    // Scope cleanup to this fixture's ids — the disposable DB is shared
+    // with other test files running in parallel.
+    const ids = ['hook_fx1', 'mcp_fx1', 'cred_fx1'];
+    await db.delete(agentHooks).where(eq(agentHooks.id, ids[0]!));
+    await db.delete(mcpServers).where(eq(mcpServers.id, ids[1]!));
+    await db.delete(credentialFindings).where(eq(credentialFindings.id, ids[2]!));
+    await db.delete(actionEvents).where(eq(actionEvents.machineId, attr.machineId));
+    await db.delete(turns).where(eq(turns.sessionId, 'sess_' + 'a'.repeat(32)));
+    await db.delete(sessions).where(eq(sessions.machineId, attr.machineId));
+    // Findings fingerprint by rule|anchor (session id) — clear this
+    // fixture's findings too or a rerun sees them as recurrences.
+    await db.delete(findings).where(eq(findings.machineId, attr.machineId));
+    await db.delete(identityEdges).where(eq(identityEdges.fromId, 'user:jane@example.com'));
   }, 30_000);
 
   afterAll(async () => { await close?.(); });

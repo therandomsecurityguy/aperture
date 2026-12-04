@@ -26,6 +26,8 @@ server/    TypeScript ESM (strict) — central server
                + dedup-by-design persistor (upserts, merge semantics)
   src/findings/ Detection engine (fingerprinted idempotent findings),
                identity graph + Agent 360, lifecycle API (audit-logged)
+  src/policy/  Observe-mode policy engine + projection reports
+  src/dashboard/ Server-rendered single pane of glass (/, /findings, …)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines
   events/      ingest batch fixtures (valid + must-reject)
@@ -72,9 +74,13 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
   UNIQUE; re-scans recur (occurrence_count), never duplicate. Evidence
   bounded ≤1KB. Lifecycle transitions are human actions, guarded by
   current status, and audit-logged; rejected transitions log nothing.
-- **DB tests share one disposable Postgres** — scope assertions to the
-  fixture's own machine/ids; never assert global counts (parallel test
-  files write concurrently).
+- **DB tests share one disposable Postgres** — scope assertions AND
+  cleanup to the fixture's own machine/ids; per-run batch ids (the
+  ledger is global); clear fixture findings on setup (fingerprints are
+  stable across runs). Never assert global counts or wipe whole tables.
+- **Policy decisions are keyed by event id** — re-evaluation is
+  idempotent; observe mode records `would_hold`/`would_block`, never
+  changes execution. Enforcement (hold/block) is Phase 4.
 - **DB tests need a disposable Postgres** (`APERTURE_TEST_DB_URL`); they
   skip without it. Never point them at a real database. CI runs them
   against a service container.
