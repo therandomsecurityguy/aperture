@@ -9,8 +9,9 @@ sensor/    Go module (go 1.27) — endpoint sensor
   crypto/    PQC seal/sign (stdlib crypto/mlkem + crypto/mldsa)
   paths/     Source path registry (macOS / Linux / Windows)
   redact/    Secret catalog + redaction — raw secrets NEVER ship
-  sources/   Adapter contract + classification; top-5 adapters:
+  sources/   Adapter contract + classification; 7 adapters:
              claudecode/ codex/ cursor/ opencode/ geminicli/
+             copilotcli/ goose/
   scan/      MCP / credential / inventory / hooks / skills scanners
   collector/ Schedule install + self-heal (launchd/systemd/schtasks)
   state/     SQLite cursors + outbox (advance only on server ack)
@@ -29,6 +30,7 @@ server/    TypeScript ESM (strict) — central server
   src/policy/  Observe-mode policy engine + projection reports
   src/auth/    Users/roles/hashed tokens, row-scoping, OIDC JIT, admin API
   src/api/export.ts  Export registry — declared columns are the allowlist
+  src/alerts/  Slack delivery, audit-log dedup (once per episode)
   src/dashboard/ Server-rendered single pane of glass (/, /findings, …)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines
@@ -80,6 +82,10 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
   cleanup to the fixture's own machine/ids; per-run batch ids (the
   ledger is global); clear fixture findings on setup (fingerprints are
   stable across runs). Never assert global counts or wipe whole tables.
+- **Alerts are at-most-once per episode.** The audit row is written
+  BEFORE delivery (a crash mid-send must not double-post); recovery
+  (healthy checkin) resets the silence episode so the next silence
+  re-alerts. Delivery failure is a warning, never a failed ingest.
 - **Raw user tokens are shown once; only sha256 hashes persist.** Viewers
   are pinned to their own email via `scopedEmail` regardless of the
   request; sensor tokens are a separate machine credential class.

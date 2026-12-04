@@ -23,6 +23,9 @@ import { resolvePrincipal } from './auth/auth.js';
 import type { Principal } from './auth/auth.js';
 import { authRoutes } from './auth/api.js';
 import { exportRoutes } from './api/export.js';
+import { slackSink, alertNewFindings, deliverAlert, resetAlertEpisode } from './alerts/alerts.js';
+import type { AlertSink } from './alerts/alerts.js';
+import { fingerprint } from './findings/engine.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -36,6 +39,8 @@ async function main(): Promise<void> {
   const dbUrl = process.env['APERTURE_DB_URL'];
 
   let db: Db | undefined;
+  const slackUrl = process.env['APERTURE_SLACK_WEBHOOK_URL'];
+  const sink: AlertSink | undefined = slackUrl ? slackSink(slackUrl) : undefined;
   if (dbUrl) {
     const opened = await openDb(dbUrl);
     db = opened.db;
@@ -68,6 +73,18 @@ async function main(): Promise<void> {
             console.log(
               `derived: ${identity.agents} agents, ${identity.edges} edges; findings +${detections.created} new / ${detections.recurred} recurring; policy ${policy.evaluated} evaluated`,
             );
+            if (sink && detections.createdFindings.length > 0) {
+              const alertable = detections.createdFindings.map((f) => ({
+                id: fingerprint(f.rule, f.anchor),
+                rule: f.rule,
+                severity: f.severity,
+                title: f.title,
+                machineId: f.machineId ?? null,
+                ownerEmail: f.ownerEmail ?? null,
+              }));
+              const alerted = await alertNewFindings(db, sink, alertable);
+              if (alerted.sent > 0) console.log(`alerts: ${alerted.sent} sent, ${alerted.deduped} deduped`);
+            }
           }
         } else {
           batches.push(b);
@@ -79,9 +96,39 @@ async function main(): Promise<void> {
 
   const collector = collectorRoutes({
     tokens: new Set(tokens),
-    onCheckin: db ? (ck) => persistCheckin(db, ck) : undefined,
+    onCheckin: db
+      ? async (ck) => {
+          await persistCheckin(db, ck);
+          // A healthy checkin closes any silence episode: the NEXT
+          // silence re-alerts (once per episode, never per checkin).
+          if (sink && (ck.sourceErrors ?? []).length === 0) {
+            await resetAlertEpisode(db, `silent:${ck.machineId}`);
+          }
+        }
+      : undefined,
   });
   app.route('/', collector.routes);
+
+  // Silence sweep: machines past the stale window alert once per episode.
+  if (db && sink) {
+    const sweepDb = db;
+    const sweepSink = sink;
+    const sweep = async (): Promise<void> => {
+      const rows = await sweepDb.select().from(machines);
+      const nowMs = Date.now();
+      for (const m of rows) {
+        if (!m.lastCheckin) continue;
+        const health = classify(m.lastCheckin.getTime(), m.intervalMinutes, false, nowMs, 72);
+        if (health === 'silent') {
+          await deliverAlert(sweepDb, sweepSink, {
+            key: `silent:${m.machineId}`,
+            text: `:warning: *Aperture sensor silent* — ${m.hostname} (${m.userEmail}) last seen ${m.lastCheckin.toISOString()}`,
+          });
+        }
+      }
+    };
+    setInterval(() => { void sweep().catch(() => undefined); }, 15 * 60_000).unref();
+  }
 
   app.get('/api/v1/stats', async (c) => {
     if (db) {

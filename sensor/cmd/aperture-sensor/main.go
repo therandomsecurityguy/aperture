@@ -22,8 +22,10 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources"
 	"github.com/aperture-security/aperture/sensor/sources/claudecode"
 	"github.com/aperture-security/aperture/sensor/sources/codex"
+	"github.com/aperture-security/aperture/sensor/sources/copilotcli"
 	"github.com/aperture-security/aperture/sensor/sources/cursor"
 	"github.com/aperture-security/aperture/sensor/sources/geminicli"
+	"github.com/aperture-security/aperture/sensor/sources/goose"
 	"github.com/aperture-security/aperture/sensor/sources/opencode"
 	"github.com/aperture-security/aperture/sensor/state"
 )
@@ -90,13 +92,15 @@ func main() {
 	}
 }
 
-// adapters is the Phase-1 registry (top-5 fleet sources).
+// adapters is the Phase-1/2 registry (top-5 fleet sources + expansion).
 var adapters = []sources.Adapter{
 	claudecode.Adapter{},
 	codex.Adapter{},
 	cursor.Adapter{},
 	opencode.Adapter{},
 	geminicli.Adapter{},
+	copilotcli.Adapter{},
+	goose.Adapter{},
 }
 
 func stateDir() string {
