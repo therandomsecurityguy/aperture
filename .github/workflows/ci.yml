@@ -1,24 +1,29 @@
 name: CI
 
+# Minute budget: macOS runners bill at 10x and Windows at 2x on the free
+# plan. Per-PR runs are Linux-only (1x); the full OS matrix runs on main
+# pushes and nightly. darwin/windows binaries are still cross-compiled
+# and size-checked on every PR.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 6 * * *' # nightly full matrix (06:00 UTC)
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   sensor:
     name: Sensor (Go ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Queued jobs can sit for a long time when hosted-runner capacity is
-    # tight; don't let the queue wait consume the job timeout.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # macos-15-intel: the arm64 (macos-latest) hosted pool is frequently
-        # saturated; intel capacity is broader. darwin/arm64 is still covered
-        # by the cross-compile step below.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        os: ${{ (github.event_name == 'pull_request') && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","macos-15-intel","windows-latest"]') }}
     defaults:
       run:
         working-directory: sensor
@@ -70,9 +75,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Check out the branch head, not the ephemeral refs/pull/N/merge
-          # commit (a rerun after the merge ref is GC'd fails with
-          # "couldn't find remote ref").
           ref: ${{ github.head_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
@@ -93,9 +95,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Check out the branch head, not the ephemeral refs/pull/N/merge
-          # commit (a rerun after the merge ref is GC'd fails with
-          # "couldn't find remote ref").
           ref: ${{ github.head_ref || github.ref }}
       - uses: actions/setup-go@v5
         with:
@@ -124,9 +123,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Check out the branch head, not the ephemeral refs/pull/N/merge
-          # commit (a rerun after the merge ref is GC'd fails with
-          # "couldn't find remote ref").
           ref: ${{ github.head_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
