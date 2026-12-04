@@ -28,6 +28,8 @@ import type { AlertSink } from './alerts/alerts.js';
 import { fingerprint } from './findings/engine.js';
 import { governanceRoutes } from './governance/api.js';
 import { createHolds, expireHolds } from './governance/holds.js';
+import { captureRoutes } from './capture/api.js';
+import { captureConfigFromEnv } from './capture/sink.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -168,6 +170,15 @@ async function main(): Promise<void> {
     app.route('/', authRoutes({ db: pgDb, authenticate }));
     app.route('/', exportRoutes({ db: pgDb, authenticate }));
     app.route('/', governanceRoutes({ db: pgDb, authenticate, sink }));
+    const captureCfg = captureConfigFromEnv();
+    const retrievalSeedB64 = process.env['APERTURE_CAPTURE_PRIVATE_SEED'];
+    app.route('/', captureRoutes({
+      db: pgDb,
+      cfg: captureCfg,
+      authenticate,
+      retrievalSeed: retrievalSeedB64 ? Uint8Array.from(Buffer.from(retrievalSeedB64, 'base64')) : undefined,
+    }));
+    if (captureCfg.publicKey) console.log('sealed capture enabled (key: ' + captureCfg.keyId + ')');
     app.route('/', dashboardRoutes(pgDb));
     app.get('/api/v1/policy/projection', async (c) => {
       const auth = c.req.header('Authorization') ?? '';
