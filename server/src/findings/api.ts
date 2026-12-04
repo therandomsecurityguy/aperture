@@ -1,0 +1,78 @@
+/**
+ * Phase-2 API: agents / Agent 360 / findings lifecycle / graph refresh.
+ *
+ * Auth: bearer token (admin token for mutations). Every lifecycle action
+ * is audit-logged with the actor. Findings are leads for a human — the
+ * API records decisions, it never auto-resolves.
+ */
+import { Hono } from 'hono';
+import { desc, eq, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { findings, auditLog } from '../db/schema2.js';
+import { agents } from '../db/schema2.js';
+import { runDetections, transitionFinding } from './engine.js';
+import { rebuildIdentityGraph, agent360 } from './identity.js';
+
+export interface FindingsApiOptions {
+  db: Db;
+  tokens: Set<string>;
+}
+
+export function findingsRoutes(opts: FindingsApiOptions): Hono {
+  const app = new Hono();
+  const { db } = opts;
+
+  const authed = (auth: string | undefined): boolean => {
+    const token = auth?.startsWith('Bearer ') ? auth.slice(7) : '';
+    return opts.tokens.has(token);
+  };
+
+  app.get('/api/v1/agents', async (c) => {
+    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    const rows = await db.select().from(agents).orderBy(desc(agents.lastSeenAt)).limit(200);
+    return c.json({ agents: rows });
+  });
+
+  app.get('/api/v1/agents/:id', async (c) => {
+    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    const view = await agent360(db, c.req.param('id'));
+    if (!view) return c.json({ error: 'not found' }, 404);
+    return c.json(view);
+  });
+
+  app.get('/api/v1/findings', async (c) => {
+    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    const status = c.req.query('status');
+    const severity = c.req.query('severity');
+    let q = db.select().from(findings).$dynamic();
+    if (status) q = q.where(eq(findings.status, status));
+    if (severity) q = q.where(eq(findings.severity, severity));
+    const rows = await q.orderBy(desc(findings.lastSeenAt)).limit(200);
+    return c.json({ findings: rows });
+  });
+
+  app.post('/api/v1/findings/:id/:action', async (c) => {
+    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    const action = c.req.param('action') as 'acknowledge' | 'resolve' | 'ignore' | 'reopen';
+    const body = (await c.req.json().catch(() => ({}))) as { actor?: string };
+    const actor = typeof body.actor === 'string' && body.actor !== '' ? body.actor : 'token-holder';
+    const result = await transitionFinding(db, c.req.param('id'), action, actor);
+    if (!result.ok) return c.json({ error: result.error }, result.error === 'not found' ? 404 : 409);
+    return c.json(result);
+  });
+
+  app.post('/api/v1/graph/rebuild', async (c) => {
+    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    const identity = await rebuildIdentityGraph(db);
+    const detections = await runDetections(db);
+    return c.json({ identity, detections });
+  });
+
+  app.get('/api/v1/audit', async (c) => {
+    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    const rows = await db.select().from(auditLog).orderBy(sql`${auditLog.ts} DESC`).limit(100);
+    return c.json({ audit: rows });
+  });
+
+  return app;
+}

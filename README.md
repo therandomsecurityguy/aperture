@@ -21,7 +21,7 @@ Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 | Component | What exists |
 |---|---|
 | `sensor/` (Go) | PQC crypto module; cross-OS path registry; **top-5 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI); **discovery scanners** (MCP configs, credential homes, inventory, **hooks + skills**); on-device redaction; SQLite cursors/outbox; lossless sealed push; **background collector** (launchd / systemd / Scheduled Task, self-heal, checkin) |
-| `server/` (TypeScript) | Zod event schema v1; PQC capture-key module + keygen CLI; sealed ingest endpoint (dedup, fail-closed); collector health (ok/failing/late/silent); **Postgres persistence** (Drizzle, append-only migrations, dedup-by-design upserts) with in-memory solo mode |
+| `server/` (TypeScript) | Zod event schema v1; PQC capture-key module + keygen CLI; sealed ingest endpoint (dedup, fail-closed); collector health (ok/failing/late/silent); Postgres persistence (Drizzle, append-only migrations); **agent identity graph + Agent 360**, **findings engine** (trifecta, injection-sequence, destructive calls, config/credential rules — fingerprinted, idempotent, audit-logged lifecycle) |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
 

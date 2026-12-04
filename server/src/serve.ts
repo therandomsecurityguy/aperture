@@ -14,6 +14,9 @@ import { collectorRoutes, classify } from './api/collector.js';
 import { openDb } from './db/client.js';
 import type { Db } from './db/client.js';
 import { persistBatch, persistCheckin } from './db/persist.js';
+import { findingsRoutes } from './findings/api.js';
+import { rebuildIdentityGraph } from './findings/identity.js';
+import { runDetections } from './findings/engine.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -51,6 +54,14 @@ async function main(): Promise<void> {
           console.log(
             `ingest: ${b.batchId} — ${stats.dedupedBatch ? 'DEDUPED replay' : `${stats.sessions} sessions, ${stats.actions} actions persisted`}`,
           );
+          if (!stats.dedupedBatch) {
+            // Derived planes refresh after new data lands (idempotent).
+            const identity = await rebuildIdentityGraph(db);
+            const detections = await runDetections(db);
+            console.log(
+              `derived: ${identity.agents} agents, ${identity.edges} edges; findings +${detections.created} new / ${detections.recurred} recurring`,
+            );
+          }
         } else {
           batches.push(b);
           console.log(`ingest: ${b.batchId} — ${b.sessions.length} sessions, ${actions} actions (memory)`);
@@ -80,6 +91,7 @@ async function main(): Promise<void> {
 
   if (db) {
     const pgDb = db;
+    app.route('/', findingsRoutes({ db: pgDb, tokens: new Set(tokens) }));
     app.get('/api/v1/sessions', async (c) => {
       const limit = Math.min(Number(c.req.query('limit') ?? 50), 200);
       const rows = await pgDb.select().from(sessions).orderBy(desc(sessions.startedAt)).limit(limit);
