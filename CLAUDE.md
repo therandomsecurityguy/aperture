@@ -27,6 +27,8 @@ server/    TypeScript ESM (strict) — central server
   src/findings/ Detection engine (fingerprinted idempotent findings),
                identity graph + Agent 360, lifecycle API (audit-logged)
   src/policy/  Observe-mode policy engine + projection reports
+  src/auth/    Users/roles/hashed tokens, row-scoping, OIDC JIT, admin API
+  src/api/export.ts  Export registry — declared columns are the allowlist
   src/dashboard/ Server-rendered single pane of glass (/, /findings, …)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines
@@ -78,6 +80,11 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
   cleanup to the fixture's own machine/ids; per-run batch ids (the
   ledger is global); clear fixture findings on setup (fingerprints are
   stable across runs). Never assert global counts or wipe whole tables.
+- **Raw user tokens are shown once; only sha256 hashes persist.** Viewers
+  are pinned to their own email via `scopedEmail` regardless of the
+  request; sensor tokens are a separate machine credential class.
+  Exports go through the registry (`src/api/export.ts`) — declared
+  columns are the CSV header AND the JSON allowlist; never ad-hoc routes.
 - **Policy decisions are keyed by event id** — re-evaluation is
   idempotent; observe mode records `would_hold`/`would_block`, never
   changes execution. Enforcement (hold/block) is Phase 4.
