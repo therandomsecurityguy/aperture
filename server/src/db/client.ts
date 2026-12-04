@@ -12,8 +12,9 @@ import { join } from 'node:path';
 import * as schema from './schema.js';
 import * as schema2 from './schema2.js';
 import * as schema3 from './schema3.js';
+import * as schema4 from './schema4.js';
 
-const allSchema = { ...schema, ...schema2, ...schema3 };
+const allSchema = { ...schema, ...schema2, ...schema3, ...schema4 };
 
 export type Db = ReturnType<typeof drizzle<typeof allSchema>>;
 

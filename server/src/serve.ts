@@ -19,6 +19,10 @@ import { rebuildIdentityGraph } from './findings/identity.js';
 import { runDetections } from './findings/engine.js';
 import { evaluateNewActions, projectionReport, DEFAULT_POLICY } from './policy/engine.js';
 import { dashboardRoutes } from './dashboard/dashboard.js';
+import { resolvePrincipal } from './auth/auth.js';
+import type { Principal } from './auth/auth.js';
+import { authRoutes } from './auth/api.js';
+import { exportRoutes } from './api/export.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -94,7 +98,21 @@ async function main(): Promise<void> {
 
   if (db) {
     const pgDb = db;
+    // Dual credential classes: human user tokens (role-scoped) and
+    // sensor machine tokens (ingest/checkin only, admin-equivalent for
+    // the legacy read API until per-route scoping lands).
+    const authenticate = async (header: string): Promise<Principal | null> => {
+      const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
+      const user = await resolvePrincipal(pgDb, bearer);
+      if (user) return user;
+      if (tokens.includes(bearer)) {
+        return { userId: 'sensor-token', email: 'sensor@machine', role: 'admin' };
+      }
+      return null;
+    };
     app.route('/', findingsRoutes({ db: pgDb, tokens: new Set(tokens) }));
+    app.route('/', authRoutes({ db: pgDb, authenticate }));
+    app.route('/', exportRoutes({ db: pgDb, authenticate }));
     app.route('/', dashboardRoutes(pgDb));
     app.get('/api/v1/policy/projection', async (c) => {
       const auth = c.req.header('Authorization') ?? '';
