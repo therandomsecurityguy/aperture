@@ -112,7 +112,8 @@ describe.skipIf(!url)('findings engine + identity graph', () => {
     expect(stats.recurred).toBeGreaterThan(0);
     const after = await db.select({ n: sql<number>`count(*)::int` }).from(findings);
     expect(after[0]?.n).toBe(before[0]?.n);
-    const [row] = await db.select().from(findings).limit(1);
+    // Scope to this fixture's machine — the shared DB holds other files' rows.
+    const [row] = (await db.select().from(findings)).filter((r) => r.machineId === attr.machineId);
     expect(row?.occurrenceCount).toBeGreaterThanOrEqual(2);
   });
 

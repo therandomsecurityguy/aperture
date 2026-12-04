@@ -31,6 +31,8 @@ server/    TypeScript ESM (strict) — central server
   src/auth/    Users/roles/hashed tokens, row-scoping, OIDC JIT, admin API
   src/api/export.ts  Export registry — declared columns are the allowlist
   src/alerts/  Slack delivery, audit-log dedup (once per episode)
+  src/governance/ Holds (TTL + decisions), decoys (fingerprint-only),
+               access reviews (frozen snapshots, attestation)
   src/dashboard/ Server-rendered single pane of glass (/, /findings, …)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines
@@ -82,6 +84,10 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
   cleanup to the fixture's own machine/ids; per-run batch ids (the
   ledger is global); clear fixture findings on setup (fingerprints are
   stable across runs). Never assert global counts or wipe whole tables.
+- **Decoy values are shown once at mint; only salted fingerprints
+  persist.** Holds/reviews dedup by (source, id) / (agent, period);
+  decisions are single-shot (already-decided ⇒ 409) and audit-logged;
+  expiry is a recorded decision, never silent.
 - **Alerts are at-most-once per episode.** The audit row is written
   BEFORE delivery (a crash mid-send must not double-post); recovery
   (healthy checkin) resets the silence episode so the next silence

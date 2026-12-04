@@ -26,6 +26,8 @@ import { exportRoutes } from './api/export.js';
 import { slackSink, alertNewFindings, deliverAlert, resetAlertEpisode } from './alerts/alerts.js';
 import type { AlertSink } from './alerts/alerts.js';
 import { fingerprint } from './findings/engine.js';
+import { governanceRoutes } from './governance/api.js';
+import { createHolds, expireHolds } from './governance/holds.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -85,6 +87,11 @@ async function main(): Promise<void> {
               const alerted = await alertNewFindings(db, sink, alertable);
               if (alerted.sent > 0) console.log(`alerts: ${alerted.sent} sent, ${alerted.deduped} deduped`);
             }
+            // Governance: critical findings + would_block decisions become
+            // approval holds (idempotent); expired holds are recorded.
+            await expireHolds(db);
+            const holdStats = await createHolds(db, sink);
+            if (holdStats.created > 0) console.log(`holds: ${holdStats.created} new, ${holdStats.deduped} existing`);
           }
         } else {
           batches.push(b);
@@ -160,6 +167,7 @@ async function main(): Promise<void> {
     app.route('/', findingsRoutes({ db: pgDb, tokens: new Set(tokens) }));
     app.route('/', authRoutes({ db: pgDb, authenticate }));
     app.route('/', exportRoutes({ db: pgDb, authenticate }));
+    app.route('/', governanceRoutes({ db: pgDb, authenticate, sink }));
     app.route('/', dashboardRoutes(pgDb));
     app.get('/api/v1/policy/projection', async (c) => {
       const auth = c.req.header('Authorization') ?? '';
