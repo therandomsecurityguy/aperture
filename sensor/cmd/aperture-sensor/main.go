@@ -391,6 +391,16 @@ func cmdEnforce(args []string) error {
 	}
 	defer stop()
 	fmt.Printf("enforcement endpoint: http://%s/decide (mode=%s, fail-closed)\n", addr, *mode)
+	// Policy sync: when a server is configured, the authoritative bundle
+	// (class rules + revocations + halt) refreshes on a short cadence.
+	if server := os.Getenv("APERTURE_SERVER_URL"); server != "" {
+		syncStop := make(chan struct{})
+		defer close(syncStop)
+		go enforce.SyncLoop(e, server, os.Getenv("APERTURE_TOKEN"), sources.MachineID(), syncStop, func(err error) {
+			fmt.Fprintln(os.Stderr, "warning: policy sync:", err)
+		})
+		fmt.Println("policy sync: enabled (revocations apply mid-flight)")
+	}
 	// Block until interrupted.
 	select {}
 }

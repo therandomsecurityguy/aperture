@@ -30,6 +30,7 @@ import { governanceRoutes } from './governance/api.js';
 import { createHolds, expireHolds } from './governance/holds.js';
 import { captureRoutes } from './capture/api.js';
 import { captureConfigFromEnv } from './capture/sink.js';
+import { enforceRoutes } from './api/enforce.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -170,6 +171,7 @@ async function main(): Promise<void> {
     app.route('/', authRoutes({ db: pgDb, authenticate }));
     app.route('/', exportRoutes({ db: pgDb, authenticate }));
     app.route('/', governanceRoutes({ db: pgDb, authenticate, sink }));
+    app.route('/', enforceRoutes({ db: pgDb, authenticate }));
     const captureCfg = captureConfigFromEnv();
     const retrievalSeedB64 = process.env['APERTURE_CAPTURE_PRIVATE_SEED'];
     app.route('/', captureRoutes({
