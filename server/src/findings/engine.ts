@@ -52,6 +52,8 @@ function boundEvidence(ev: Record<string, unknown>): Record<string, unknown> {
 export interface UpsertStats {
   created: number;
   recurred: number;
+  /** Newly-created findings (for immediate alerting). */
+  createdFindings: FindingCandidate[];
 }
 
 /** Idempotent upsert: new fingerprint inserts; known fingerprint recurs. */
@@ -87,10 +89,15 @@ const TRIFECTA = ['private_data_reach', 'untrusted_content', 'egress_path'] as c
 
 /** Scan persisted telemetry and raise findings. Returns per-rule counts. */
 export async function runDetections(db: Db): Promise<UpsertStats> {
-  const stats: UpsertStats = { created: 0, recurred: 0 };
+  const stats: UpsertStats = { created: 0, recurred: 0, createdFindings: [] };
   const raise = async (f: FindingCandidate): Promise<void> => {
     const r = await upsertFinding(db, f);
-    stats[r === 'created' ? 'created' : 'recurred']++;
+    if (r === 'created') {
+      stats.created++;
+      stats.createdFindings.push(f);
+    } else {
+      stats.recurred++;
+    }
   };
 
   // ── session-grain rules ─────────────────────────────────────────────

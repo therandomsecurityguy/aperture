@@ -20,8 +20,8 @@ Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 
 | Component | What exists |
 |---|---|
-| `sensor/` (Go) | PQC crypto module; cross-OS path registry; **top-5 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI); **discovery scanners** (MCP configs, credential homes, inventory, **hooks + skills**); on-device redaction; SQLite cursors/outbox; lossless sealed push; **background collector** (launchd / systemd / Scheduled Task, self-heal, checkin) |
-| `server/` (TypeScript) | Zod event schema v1; PQC crypto; sealed ingest (dedup, fail-closed); collector health; Postgres persistence; agent identity graph + Agent 360; findings engine; observe-mode policy + projections; dashboard; **RBAC** (viewer/analyst/admin, hashed user tokens, row-scoping, OIDC JIT) + **export registry** (CSV/JSON, declared-column allowlist) |
+| `sensor/` (Go) | PQC crypto module; cross-OS path registry; **7 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Copilot CLI, Goose); discovery scanners (MCP, credentials, inventory, hooks, skills); on-device redaction; SQLite cursors/outbox; lossless sealed push; background collector (launchd / systemd / Scheduled Task, self-heal, checkin) |
+| `server/` (TypeScript) | Zod event schema v1; PQC crypto; sealed ingest (dedup, fail-closed); collector health; Postgres persistence; agent identity graph + Agent 360; findings engine; observe-mode policy + projections; dashboard; RBAC + export registry; **Slack alerts** (audit-log dedup: critical findings once per episode, silent sensors once per silence) |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
 

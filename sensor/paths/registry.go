@@ -159,6 +159,17 @@ var KnownPaths = []Bundle{
 		Kind: TasksDir, Candidates: all("{home}/.cline/data/tasks"),
 	},
 
+	// ── Goose (Block) ────────────────────────────────────────────────
+	{
+		Slug: "goose.sessions", Description: "Goose session store (sessions.db + legacy per-session JSONL)",
+		Kind: ConfigDir,
+		Candidates: map[OS][]string{
+			Darwin: {"{home}/.local/share/goose/sessions"},
+			Linux:  {"{home}/.local/share/goose/sessions"},
+			Win32:  {"{appdata}/Block/goose/data/sessions"},
+		},
+	},
+
 	// ── Credential homes (token-scan surface, metadata only) ─────────
 	{
 		Slug: "credentials.aws", Description: "AWS shared credentials file (existence + permissions only)",

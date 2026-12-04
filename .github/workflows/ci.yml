@@ -1,24 +1,33 @@
 name: CI
 
+# Minute budget: macOS runners bill at 10x and Windows at 2x on the free
+# plan. Per-PR runs are Linux-only (1x); the full OS matrix runs on main
+# pushes and nightly. darwin/windows binaries are still cross-compiled
+# and size-checked on every PR.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 6 * * *' # nightly full matrix (06:00 UTC)
+  workflow_dispatch: # manual runs (e.g. verify the self-hosted runner)
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   sensor:
     name: Sensor (Go ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Queued jobs can sit for a long time when hosted-runner capacity is
-    # tight; don't let the queue wait consume the job timeout.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # macos-15-intel: the arm64 (macos-latest) hosted pool is frequently
-        # saturated; intel capacity is broader. darwin/arm64 is still covered
-        # by the cross-compile step below.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        # PRs: hosted Linux only (1x minutes). Merge/nightly: full OS
+        # coverage — macOS runs on the repo's self-hosted Apple Silicon
+        # runner (free/unmetered; repo is private so no fork-PR risk).
+        os: ${{ (github.event_name == 'pull_request') && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     defaults:
       run:
         working-directory: sensor
@@ -46,6 +55,27 @@ jobs:
             if [ "$size" -gt 20971520 ]; then echo "binary budget exceeded"; exit 1; fi
           done
 
+  sensor-macos:
+    name: Sensor (Go macOS self-hosted)
+    # Self-hosted Apple Silicon runner — unmetered. Never on pull_request:
+    # PR code must not execute on private hardware (repo is private today,
+    # but keep the guard so a future visibility flip can't expose it).
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: sensor
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: go vet ./...
+      - run: go test ./...
+
   server:
     name: Server (TypeScript)
     runs-on: ubuntu-latest
@@ -70,9 +100,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Check out the branch head, not the ephemeral refs/pull/N/merge
-          # commit (a rerun after the merge ref is GC'd fails with
-          # "couldn't find remote ref").
           ref: ${{ github.head_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
@@ -93,9 +120,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Check out the branch head, not the ephemeral refs/pull/N/merge
-          # commit (a rerun after the merge ref is GC'd fails with
-          # "couldn't find remote ref").
           ref: ${{ github.head_ref || github.ref }}
       - uses: actions/setup-go@v5
         with:
@@ -124,9 +148,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Check out the branch head, not the ephemeral refs/pull/N/merge
-          # commit (a rerun after the merge ref is GC'd fails with
-          # "couldn't find remote ref").
           ref: ${{ github.head_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
