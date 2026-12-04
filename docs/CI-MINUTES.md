@@ -31,13 +31,26 @@ and rely on nightly for OS coverage (change the matrix expression to
 200 (PRs) + 30×100 (nightly) ≈ within budget only at low merge volume;
 for heavy activity, self-host.
 
-## Self-hosted option (recommended for this project)
+## Self-hosted option (ACTIVE for this repo)
 
-Self-hosted runners are **free and unmetered** on any plan, and this
-repo's author already develops on an Apple Silicon Mac — the exact
-hardware the expensive macOS leg rents.
+Self-hosted runners are **free and unmetered** on any plan. This repo
+uses the author's Apple Silicon Mac — the exact hardware the expensive
+hosted macOS leg rents.
 
-Setup (one-time, ~5 minutes):
+**Live setup (completed):**
+
+- Runner: `aperture-mac-arm64`, labels `self-hosted,macOS,ARM64`,
+  installed at `~/actions-runner-aperture`, running as a launchd service
+  (`actions.runner.therandomsecurityguy-aperture.aperture-mac-arm64`).
+- Workflow: `sensor-macos` job runs on `[self-hosted, macOS, ARM64]` for
+  `push`/`schedule` events only — **never on `pull_request`**.
+- Manage: `cd ~/actions-runner-aperture && ./svc.sh status|stop|start|uninstall`.
+
+To add more self-hosted capacity (Linux/Windows), repeat with the
+matching runner package and labels, then point the corresponding matrix
+entries at them.
+
+Setup steps for a new machine (one-time, ~5 minutes):
 
 1. Repo → Settings → Actions → Runners → **New self-hosted runner**
    (macOS ARM64). Follow the download/configure instructions; install
@@ -52,17 +65,16 @@ Setup (one-time, ~5 minutes):
    Windows machine similarly; the matrix can then be entirely
    self-hosted and the hosted-minute spend drops to ~0.
 
-Security notes (public repo):
-- **Never run self-hosted runners on `pull_request` from forks** — fork
-  PRs execute untrusted code on your hardware. Keep PRs on hosted
-  Linux runners (current policy already does this) and restrict
-  self-hosted jobs to `push`/`schedule` on the trusted repo, or require
-  approval for first-time contributors (Settings → Actions → Fork pull
-  request workflows).
-- Run the runner under a dedicated non-admin user; the sensor tests
-  only write to temp dirs, but treat the runner as compromised-by-design.
-- This Mac already runs the sensor's launchd collector in dev; the
-  runner service is independent and can be stopped with `./svc.sh stop`.
+Security notes:
+- The repo is **private**, so fork PRs can't reach the runner today.
+  The workflow guard (`if: github.event_name != 'pull_request'`) keeps
+  that true even if visibility ever flips: **never run self-hosted
+  runners on PR code** — treat any PR-triggered self-hosted job as
+  remote code execution on your hardware.
+- The runner executes under the installing user; the sensor tests only
+  write to temp dirs, but treat the runner as compromised-by-design.
+- The runner service is independent of the sensor's dev launchd
+  collector; stop it with `./svc.sh stop`.
 
 ## Quick levers if minutes get tight again
 

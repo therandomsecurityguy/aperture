@@ -23,7 +23,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ (github.event_name == 'pull_request') && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","macos-15-intel","windows-latest"]') }}
+        # PRs: hosted Linux only (1x minutes). Merge/nightly: full OS
+        # coverage — macOS runs on the repo's self-hosted Apple Silicon
+        # runner (free/unmetered; repo is private so no fork-PR risk).
+        os: ${{ (github.event_name == 'pull_request') && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     defaults:
       run:
         working-directory: sensor
@@ -50,6 +53,27 @@ jobs:
             echo "$target: $size bytes"
             if [ "$size" -gt 20971520 ]; then echo "binary budget exceeded"; exit 1; fi
           done
+
+  sensor-macos:
+    name: Sensor (Go macOS self-hosted)
+    # Self-hosted Apple Silicon runner — unmetered. Never on pull_request:
+    # PR code must not execute on private hardware (repo is private today,
+    # but keep the guard so a future visibility flip can't expose it).
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: sensor
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: go vet ./...
+      - run: go test ./...
 
   server:
     name: Server (TypeScript)
