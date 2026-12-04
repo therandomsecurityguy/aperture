@@ -1,0 +1,126 @@
+/**
+ * API client — mirrors the server's Zod shapes one-to-one (house rule:
+ * the web bundle stays pure-frontend; deliberate copy, not import).
+ * Token stored in sessionStorage; every request carries it.
+ */
+
+export interface SessionRow {
+  id: string;
+  externalSessionId: string;
+  toolSlug: string;
+  agentId: string;
+  userEmail: string;
+  machineId: string;
+  hostname: string;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+export interface FindingRow {
+  id: string;
+  rule: string;
+  severity: 'info' | 'warn' | 'high' | 'critical';
+  status: string;
+  title: string;
+  machineId: string | null;
+  ownerEmail: string | null;
+  occurrenceCount: number;
+  lastSeenAt: string;
+}
+
+export interface AgentRow {
+  id: string;
+  agentId: string;
+  toolSlug: string;
+  machineId: string;
+  hostname: string;
+  ownerEmail: string;
+  sessionCount: number;
+  actionCount: number;
+}
+
+export interface Agent360 {
+  agent: AgentRow;
+  reach: { mcpServers: string[]; hosts: string[]; machines: string[] };
+  recentActions: { id: string; ts: string; toolName: string; toolClass: string; input: string | null }[];
+}
+
+export interface MachineRow {
+  machineId: string;
+  hostname: string;
+  userEmail: string;
+  intervalMinutes: number;
+  lastCheckin: string | null;
+  sourcesPresent: string[] | null;
+  health: 'ok' | 'failing' | 'late' | 'silent';
+}
+
+export interface PostureMachine {
+  machineId: string;
+  credentials: number;
+  worldReadable: number;
+  agedOver30d: number;
+  inlineMcpSecrets: number;
+  remoteScriptHooks: number;
+  score: number;
+  grade: 'A' | 'B' | 'C' | 'D' | 'F';
+}
+
+export interface Projection {
+  mode: string;
+  total: number;
+  byDecision: Record<string, number>;
+  byClass: Record<string, Record<string, number>>;
+}
+
+export interface HoldRow {
+  id: string;
+  sourceKind: string;
+  title: string;
+  ownerEmail: string | null;
+  status: string;
+  expiresAt: string | null;
+}
+
+const TOKEN_KEY = 'aperture.token';
+
+export function getToken(): string {
+  return sessionStorage.getItem(TOKEN_KEY) ?? '';
+}
+export function setToken(t: string): void {
+  sessionStorage.setItem(TOKEN_KEY, t);
+}
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(path, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return (await res.json()) as T;
+}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return (await res.json()) as T;
+}
+
+export const api = {
+  me: () => get<{ email: string; role: string }>('/api/v1/me'),
+  stats: () => get<{ sessions: number; actions: number; machines: number }>('/api/v1/stats'),
+  findings: (status?: string) =>
+    get<{ findings: FindingRow[] }>(`/api/v1/findings${status ? `?status=${status}` : ''}`),
+  agents: () => get<{ agents: AgentRow[] }>('/api/v1/agents'),
+  agent360: (id: string) => get<Agent360>(`/api/v1/agents/${id}`),
+  machines: () => get<{ machines: MachineRow[] }>('/api/v1/machines/db'),
+  posture: () => get<{ machines: PostureMachine[] }>('/api/v1/posture'),
+  projection: () => get<Projection>('/api/v1/policy/projection'),
+  holds: () => get<{ holds: HoldRow[] }>('/api/v1/holds?status=pending'),
+  decideHold: (id: string, decision: 'approve' | 'deny') =>
+    post<{ ok: boolean }>(`/api/v1/holds/${id}/decide`, { decision }),
+  decideFinding: (id: string, action: 'acknowledge' | 'resolve' | 'ignore') =>
+    post<{ ok: boolean }>(`/api/v1/findings/${id}/${action}`, {}),
+};
