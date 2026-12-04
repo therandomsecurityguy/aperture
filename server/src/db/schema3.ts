@@ -5,7 +5,7 @@
  * execution proceeds unchanged (plan U8). A block is an audit event,
  * not a finding to triage. Enforcement arrives in Phase 4.
  */
-import { pgTable, text, integer, timestamp, jsonb, index } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, jsonb, index } from 'drizzle-orm/pg-core';
 
 export const policyDecisions = pgTable(
   'policy_decisions',

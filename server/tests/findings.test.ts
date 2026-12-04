@@ -6,7 +6,7 @@ import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { sql, eq } from 'drizzle-orm';
 import { openDb } from '../src/db/client.js';
 import type { Db } from '../src/db/client.js';
-import { sessions, actionEvents, agentHooks, mcpServers, credentialFindings, turns, ingestBatches } from '../src/db/schema.js';
+import { sessions, actionEvents, agentHooks, mcpServers, credentialFindings, turns } from '../src/db/schema.js';
 import { findings, agents, identityEdges, auditLog } from '../src/db/schema2.js';
 import { runDetections, upsertFinding, fingerprint, transitionFinding } from '../src/findings/engine.js';
 import { rebuildIdentityGraph, agent360 } from '../src/findings/identity.js';
