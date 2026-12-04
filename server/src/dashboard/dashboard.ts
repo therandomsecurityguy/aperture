@@ -13,6 +13,8 @@ import { sessions, actionEvents, machines } from '../db/schema.js';
 import { findings, agents } from '../db/schema2.js';
 import { projectionReport, DEFAULT_POLICY } from '../policy/engine.js';
 import { classify } from '../api/collector.js';
+import { machinePosture, credentialPosture } from '../analytics/posture.js';
+import { holds, accessReviews } from '../db/schema5.js';
 
 function page(title: string, body: ReturnType<typeof html>): ReturnType<typeof html> {
   return html`<!doctype html>
@@ -31,7 +33,7 @@ function page(title: string, body: ReturnType<typeof html>): ReturnType<typeof h
 </style>
 </head>
 <body>
-<nav><a href="/">overview</a><a href="/findings">findings</a><a href="/agents">agents</a><a href="/machines">machines</a><a href="/policy">policy</a></nav>
+<nav><a href="/">overview</a><a href="/findings">findings</a><a href="/agents">agents</a><a href="/machines">machines</a><a href="/policy">policy</a><a href="/posture">posture</a><a href="/governance">governance</a></nav>
 <h1>${title}</h1>
 ${body}
 </body></html>`;
@@ -119,6 +121,40 @@ export function dashboardRoutes(db: Db): Hono {
       <h2>Would act on (sample)</h2>
       <table><tr><th>decision</th><th>tool</th><th>class</th><th>agent</th></tr>
       ${report.wouldActOn.map((r) => html`<tr><td class="sev-high">${r.decision}</td><td>${r.toolName}</td><td>${r.toolClass}</td><td>${r.agentId}</td></tr>`)}
+      </table>`));
+  });
+
+  app.get('/posture', async (c) => {
+    const machines = await machinePosture(db);
+    const creds = await credentialPosture(db);
+    const high = creds.filter((r) => r.risk === 'high');
+    return c.html(page('Credential posture', html`
+      <p>Aperture observes credential posture — age, exposure, recurrence. It is not a vault; vaulting is a deliberate external action.</p>
+      <h2>Machines (worst first)</h2>
+      <table><tr><th>grade</th><th>score</th><th>machine</th><th>creds</th><th>world-readable</th><th>&gt;30d</th><th>inline MCP</th><th>remote hooks</th></tr>
+      ${machines.map((m) => html`<tr><td class="sev-${m.grade === 'A' || m.grade === 'B' ? 'info' : m.grade === 'C' ? 'warn' : 'high'}">${m.grade}</td><td>${m.score}</td><td>${m.machineId}</td><td>${m.credentials}</td><td>${m.worldReadable}</td><td>${m.agedOver30d}</td><td>${m.inlineMcpSecrets}</td><td>${m.remoteScriptHooks}</td></tr>`)}
+      </table>
+      <h2>High-risk credentials (${high.length})</h2>
+      <table><tr><th>pattern</th><th>source</th><th>age (days)</th><th>world-readable</th><th>seen</th></tr>
+      ${high.slice(0, 50).map((r) => html`<tr><td>${r.pattern}</td><td>${r.source}</td><td>${r.ageDays}</td><td>${r.worldReadable ? 'yes' : 'no'}</td><td>×${r.occurrenceCount}</td></tr>`)}
+      </table>`));
+  });
+
+  app.get('/governance', async (c) => {
+    const pendingHolds = await db.select().from(holds).where(sql`${holds.status} = 'pending'`).limit(50);
+    const pendingReviews = await db.select().from(accessReviews).where(sql`${accessReviews.status} = 'pending'`).limit(50);
+    return c.html(page('Governance', html`
+      <h2>Pending approval holds (${pendingHolds.length})</h2>
+      <p>Decisions via POST /api/v1/holds/:id/decide — recorded in the system of record.</p>
+      <table><tr><th>source</th><th>title</th><th>owner</th><th>expires</th></tr>
+      ${pendingHolds.map((h) => html`<tr><td>${h.sourceKind}</td><td>${h.title}</td><td>${h.ownerEmail ?? 'unassigned'}</td><td>${h.expiresAt?.toISOString() ?? '—'}</td></tr>`)}
+      </table>
+      <h2>Pending access reviews (${pendingReviews.length})</h2>
+      <table><tr><th>agent</th><th>owner</th><th>period</th><th>scope</th></tr>
+      ${pendingReviews.map((r) => {
+        const snap = r.scopeSnapshot as { hosts?: string[]; mcpServers?: string[] };
+        return html`<tr><td>${r.agentId}</td><td>${r.ownerEmail}</td><td>${r.periodStart.toISOString().slice(0, 10)} → ${r.periodEnd.toISOString().slice(0, 10)}</td><td>${(snap.hosts ?? []).length} hosts · ${(snap.mcpServers ?? []).length} mcp</td></tr>`;
+      })}
       </table>`));
   });
 
