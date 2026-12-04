@@ -21,7 +21,7 @@ Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 | Component | What exists |
 |---|---|
 | `sensor/` (Go) | PQC crypto; cross-OS path registry; 7 adapters; discovery scanners; on-device redaction; cursors/outbox; lossless sealed push; background collector; sealed capture upload; **opt-in enforcement** — loopback decision endpoint (`enforce`, fail-closed, kill switch) + MCP stdio proxy shim (`mcp-proxy`, per-agent tool scoping) |
-| `server/` (TypeScript) | Zod event schema v1; PQC crypto; sealed ingest (dedup, fail-closed); collector health; Postgres persistence; agent identity graph + Agent 360; findings engine; observe-mode policy + projections; dashboard; RBAC + export registry; Slack alerts (episode dedup); **governance** — approval holds (TTL, audit-logged decisions), decoy credentials (fingerprint-only), access reviews (frozen scope snapshots, owner attestation) |
+| `server/` (TypeScript) | Zod event schema v1; PQC crypto; sealed ingest; collector health; Postgres persistence; identity graph + Agent 360; findings engine; observe-mode policy + projections; dashboard; RBAC + exports; Slack alerts; governance (holds, decoys, reviews); sealed capture; **enforcement control plane** — revocations + global halt, audit-logged, distributed to sensors on a 60s TTL |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
 

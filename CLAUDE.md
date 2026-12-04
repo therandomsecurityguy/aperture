@@ -37,6 +37,7 @@ server/    TypeScript ESM (strict) — central server
                access reviews (frozen snapshots, attestation)
   src/capture/ Sealed capture sink + API (ciphertext-only storage,
                owner/admin retrieval with vault seed, audit-logged)
+  src/api/enforce.ts  Revocations + global halt; sensor policy bundle
   src/dashboard/ Server-rendered single pane of glass (/, /findings, …)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines
@@ -88,6 +89,9 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
   cleanup to the fixture's own machine/ids; per-run batch ids (the
   ledger is global); clear fixture findings on setup (fingerprints are
   stable across runs). Never assert global counts or wipe whole tables.
+- **Policy sync never weakens silently.** An empty/failed bundle is
+  refused (cached policy intact); the cache TTL then fails closed into
+  holds. Revocations distribute on a ≤60s TTL and apply mid-flight.
 - **Enforcement is opt-in and fail-closed.** Missing class, unknown
   rule, stale policy cache, malformed request ⇒ hold. The kill switch
   (agent revoke / global halt) blocks the NEXT call even in observe
