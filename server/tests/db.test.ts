@@ -14,9 +14,15 @@ import { count, eq } from 'drizzle-orm';
 import type { IngestBatch } from '../src/schema/events.js';
 
 const url = process.env['APERTURE_TEST_DB_URL'];
-const fixture = JSON.parse(
+const baseFixture = JSON.parse(
   readFileSync(join(import.meta.dirname, '../../contract/events/batch-valid-001.json'), 'utf8'),
 ) as IngestBatch;
+// Per-run batch id: the batch ledger is global — a fixed fixture id would
+// be seen as a replay when another test file (or a rerun) used it first.
+const fixture: IngestBatch = {
+  ...baseFixture,
+  batchId: `${baseFixture.batchId}_${process.pid}_${Date.now()}`,
+};
 
 describe.skipIf(!url)('postgres persistence (dedup by design)', () => {
   let db: Db;
@@ -26,13 +32,17 @@ describe.skipIf(!url)('postgres persistence (dedup by design)', () => {
     const opened = await openDb(url!);
     db = opened.db;
     close = opened.close;
-    // Disposable DB: clear fixture rows between runs (batch ledger too —
-    // otherwise a rerun sees the fixture batch as a replay).
-    await db.delete(actionEvents);
-    await db.delete(turns);
-    await db.delete(sessions);
-    await db.delete(credentialFindings);
-    await db.delete(ingestBatches);
+    // Disposable DB: clear THIS fixture's rows only (other test files
+    // share the database and run in parallel — never wipe their data).
+    const machine = fixture.attribution.machineId;
+    await db.delete(actionEvents).where(eq(actionEvents.machineId, machine));
+    const sess = await db.select({ id: sessions.id }).from(sessions).where(eq(sessions.machineId, machine));
+    for (const s of sess) {
+      await db.delete(turns).where(eq(turns.sessionId, s.id));
+    }
+    await db.delete(sessions).where(eq(sessions.machineId, machine));
+    await db.delete(credentialFindings).where(eq(credentialFindings.machineId, machine));
+    await db.delete(ingestBatches).where(eq(ingestBatches.machineId, machine));
   }, 30_000);
 
   afterAll(async () => {
@@ -59,7 +69,7 @@ describe.skipIf(!url)('postgres persistence (dedup by design)', () => {
 
   it('re-upload under a NEW batch id merges, never duplicates', async () => {
     const machine = fixture.attribution.machineId;
-    const rebatch = { ...fixture, batchId: 'batch_replay_new_id' };
+    const rebatch = { ...fixture, batchId: `${fixture.batchId}_replay` };
     const stats = await persistBatch(db, rebatch);
     expect(stats.dedupedBatch).toBe(false);
     const [s] = await db.select({ n: count() }).from(sessions).where(eq(sessions.machineId, machine));
@@ -75,7 +85,7 @@ describe.skipIf(!url)('postgres persistence (dedup by design)', () => {
 
   it('credential recurrence updates the same row', async () => {
     const machine = fixture.attribution.machineId;
-    await persistBatch(db, { ...fixture, batchId: 'batch_cred_2' });
+    await persistBatch(db, { ...fixture, batchId: `${fixture.batchId}_cred2` });
     const rows = await db.select().from(credentialFindings).where(eq(credentialFindings.machineId, machine));
     expect(rows).toHaveLength(1);
     expect(rows[0]?.occurrenceCount).toBeGreaterThanOrEqual(2);
