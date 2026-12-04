@@ -11,6 +11,7 @@
  * an authorized retrieval with the private seed.
  */
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -37,7 +38,7 @@ export function captureRoutes(opts: CaptureApiOptions): Hono {
   const principal = (c: { req: { header: (n: string) => string | undefined } }) =>
     opts.authenticate(c.req.header('Authorization') ?? '');
 
-  app.post('/api/v1/capture', async (c) => {
+  app.post('/api/v1/capture', bodyLimit({ maxSize: 64 * 1024 * 1024 }), async (c) => {
     const p = await principal(c);
     if (!p) return c.json({ error: 'unauthorized' }, 401);
     if (!cfg.publicKey) return c.json({ error: 'capture disabled (fail closed)' }, 503);

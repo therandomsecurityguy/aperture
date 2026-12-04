@@ -12,6 +12,7 @@
  * without re-processing.
  */
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { open } from '../crypto/seal.js';
 import { IngestBatchSchema } from '../schema/events.js';
 import type { IngestBatch } from '../schema/events.js';
@@ -29,7 +30,9 @@ export function ingestRoutes(opts: IngestOptions): Hono {
   const app = new Hono();
   const seenBatches = new Map<string, number>(); // batchId → session count
 
-  app.post('/api/v1/ingest/batch', async (c) => {
+  // Hard wire limit: a sealed batch of 500 sessions fits well under 32MB;
+  // anything larger is rejected before buffering (memory-exhaustion guard).
+  app.post('/api/v1/ingest/batch', bodyLimit({ maxSize: 32 * 1024 * 1024 }), async (c) => {
     if (!opts.ingestPrivateSeed) {
       return c.json({ error: 'ingest key not configured — fail closed' }, 503);
     }
