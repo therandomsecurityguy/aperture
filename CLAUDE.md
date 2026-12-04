@@ -33,6 +33,8 @@ server/    TypeScript ESM (strict) — central server
   src/alerts/  Slack delivery, audit-log dedup (once per episode)
   src/governance/ Holds (TTL + decisions), decoys (fingerprint-only),
                access reviews (frozen snapshots, attestation)
+  src/capture/ Sealed capture sink + API (ciphertext-only storage,
+               owner/admin retrieval with vault seed, audit-logged)
   src/dashboard/ Server-rendered single pane of glass (/, /findings, …)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines
@@ -84,6 +86,11 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
   cleanup to the fixture's own machine/ids; per-run batch ids (the
   ledger is global); clear fixture findings on setup (fingerprints are
   stable across runs). Never assert global counts or wipe whole tables.
+- **Capture is ciphertext-only end to end.** The sensor seals on device;
+  the ingest/capture APIs reject anything that isn't seal-v1 (magic
+  check); the DB stores locators, never content; retrieval needs the
+  vault seed, is owner/admin-scoped, and every retrieval is audit-logged.
+  No key ⇒ 503, never a plaintext fallback.
 - **Decoy values are shown once at mint; only salted fingerprints
   persist.** Holds/reviews dedup by (source, id) / (agent, period);
   decisions are single-shot (already-decided ⇒ 409) and audit-logged;
