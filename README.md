@@ -20,8 +20,8 @@ Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 
 | Component | What exists |
 |---|---|
-| `sensor/` (Go) | PQC crypto module; cross-OS path registry; **top-5 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI — sessions + action-grain tool events); **discovery scanners** (MCP configs, credential homes, installed-tool inventory); on-device secret redaction; SQLite cursors/outbox; **lossless sealed push** (`scan`, `push`, `doctor` CLI) |
-| `server/` (TypeScript) | Zod event schema v1; PQC capture-key module + keygen CLI; **sealed ingest endpoint** (`POST /api/v1/ingest/batch`, dedup by batch id, fail-closed without key) |
+| `sensor/` (Go) | PQC crypto module; cross-OS path registry; **top-5 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI); **discovery scanners** (MCP configs, credential homes, inventory, **hooks + skills**); on-device redaction; SQLite cursors/outbox; lossless sealed push; **background collector** (launchd / systemd / Scheduled Task, self-heal, checkin) |
+| `server/` (TypeScript) | Zod event schema v1; PQC capture-key module + keygen CLI; sealed ingest endpoint (dedup, fail-closed); **collector health** (`/api/v1/collector/checkin`, `/api/v1/machines` — ok/failing/late/silent vs each machine's own interval) |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
 
@@ -55,7 +55,8 @@ sensor/          Go module — the endpoint sensor (single static binary target)
     cursor/      Cursor state.vscdb composer metadata (bounded range scan)
     opencode/    OpenCode SQLite adapter (sessions + tool events)
     geminicli/   Gemini CLI chats (token backfill, cache split)
-  scan/          Discovery scanners: MCP configs, credential homes, inventory
+  scan/          Discovery scanners: MCP configs, credential homes, inventory, hooks, skills
+  collector/     Background schedule install/self-heal (launchd/systemd/schtasks)
   state/         SQLite cursors + push outbox (ack-gated watermarks)
   push/          Lossless sealed push client (ML-KEM app-layer seal mandatory)
   contract/      Fixture loader/validator mirroring server Zod schema

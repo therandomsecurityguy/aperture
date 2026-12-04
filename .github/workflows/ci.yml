@@ -13,6 +13,7 @@ jobs:
     # tight; don't let the queue wait consume the job timeout.
     timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         # macos-15-intel: the arm64 (macos-latest) hosted pool is frequently
         # saturated; intel capacity is broader. darwin/arm64 is still covered

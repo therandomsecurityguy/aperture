@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/aperture-security/aperture/sensor/contract"
@@ -229,6 +230,12 @@ func Credentials() CredentialScanResult {
 }
 
 func worldReadable(file string) bool {
+	// Unix permission bits are meaningless on Windows (ACLs govern access);
+	// reporting 0o644-style bits there would flag every file. Windows ACL
+	// inspection is a Phase-1 spike item (docs/WINDOWS-PATHS.md).
+	if runtime.GOOS == "windows" {
+		return false
+	}
 	st, err := os.Stat(file)
 	if err != nil {
 		return false

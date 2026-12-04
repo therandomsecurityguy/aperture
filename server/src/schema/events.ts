@@ -144,6 +144,32 @@ export const InventoryItemSchema = z.object({
 });
 export type InventoryItem = z.infer<typeof InventoryItemSchema>;
 
+/** Agent hook observation — config-level automation visibility. Commands
+ * are REDACTED on device; remoteScript marks a remote payload piped into
+ * a shell (the classic escalation pattern). */
+export const HookObservationSchema = z.object({
+  tool: z.string().min(1).max(100),
+  event: z.string().min(1).max(100),
+  matcher: z.string().max(200).optional(),
+  /** Redacted, capped command — never raw secrets. */
+  command: z.string().min(1).max(300),
+  remoteScript: z.boolean(),
+  worldReadable: z.boolean(),
+  source: z.string().max(1024),
+});
+export type HookObservation = z.infer<typeof HookObservationSchema>;
+
+/** Installed agent skill — names/paths only, never full body text. */
+export const SkillObservationSchema = z.object({
+  tool: z.string().min(1).max(100),
+  name: z.string().min(1).max(200),
+  path: z.string().max(1024),
+  hasSkillMd: z.boolean(),
+  kind: z.enum(['skill', 'command']).default('skill'),
+  description: z.string().max(300).optional(),
+});
+export type SkillObservation = z.infer<typeof SkillObservationSchema>;
+
 /** One push batch from a sensor. Every payload is ALSO sealed (ML-KEM). */
 export const IngestBatchSchema = z.object({
   batchId: z.string().min(1).max(128),
@@ -154,5 +180,7 @@ export const IngestBatchSchema = z.object({
   mcpServers: z.array(McpServerObservationSchema).max(200).optional(),
   secretExposures: z.array(SecretExposureSchema).max(200).optional(),
   inventory: z.array(InventoryItemSchema).max(500).optional(),
+  hooks: z.array(HookObservationSchema).max(100).optional(),
+  skills: z.array(SkillObservationSchema).max(200).optional(),
 });
 export type IngestBatch = z.infer<typeof IngestBatchSchema>;
