@@ -77,7 +77,9 @@ describe.skipIf(!url)('policy persistence + projection', () => {
     const report = await projectionReport(db, DEFAULT_POLICY);
     expect(report.total).toBeGreaterThanOrEqual(2);
     expect(report.byDecision['would_block']).toBeGreaterThanOrEqual(1);
-    expect(report.wouldActOn.some((r) => r.toolClass === 'dangerous')).toBe(true);
+    // wouldActOn is a bounded SAMPLE (50) of a possibly large decision
+    // set — assert the aggregate, not that a specific class made the cut.
+    expect(report.byClass['dangerous']?.['would_block']).toBeGreaterThanOrEqual(1);
     void sql;
   });
 });
