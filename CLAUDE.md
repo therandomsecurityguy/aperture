@@ -22,6 +22,8 @@ server/    TypeScript ESM (strict) — central server
   src/crypto/  PQC seal/sign (@noble/post-quantum, seed-based key forms)
   src/api/     Sealed ingest endpoint (batch-id dedup, fail-closed);
                collector checkin + machine health (ok/failing/late/silent)
+  src/db/      Drizzle schema + append-only migrations (MANIFEST-guarded)
+               + dedup-by-design persistor (upserts, merge semantics)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines
   events/      ingest batch fixtures (valid + must-reject)
@@ -56,6 +58,17 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
 - **Push is fail-closed:** no `APERTURE_INGEST_PUBLIC_KEY` ⇒ no push;
   non-loopback URLs must be https. The server mirrors this: no ingest
   seed ⇒ 503, never plaintext acceptance.
+- **Migrations are append-only.** `server/src/db/migrations/MANIFEST.txt`
+  lists every shipped migration; `tests/migrations.test.ts` fails if a
+  file is deleted/renumbered or the manifest drifts. Adding a migration:
+  `npm run db:generate`, commit the SQL, add the manifest line.
+- **Dedup-by-design persistor:** sessions merge (LEAST/GREATEST windows,
+  largest counters), turns upsert by (session, external turn), actions
+  `ON CONFLICT DO NOTHING`, batch ledger dedups replays. Token columns
+  are bigint — never regress to int4.
+- **DB tests need a disposable Postgres** (`APERTURE_TEST_DB_URL`); they
+  skip without it. Never point them at a real database. CI runs them
+  against a service container.
 - **modernc.org/sqlite is the ONLY sanctioned third-party sensor dep**
   (pure Go, keeps static cross-compilation). Adapters open source DBs
   with `mode=ro` — the sensor never writes to agent data.

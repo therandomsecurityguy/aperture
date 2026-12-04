@@ -8,20 +8,35 @@
  */
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
+import { desc, sql } from 'drizzle-orm';
 import { ingestRoutes } from './api/ingest.js';
-import { collectorRoutes } from './api/collector.js';
+import { collectorRoutes, classify } from './api/collector.js';
+import { openDb } from './db/client.js';
+import type { Db } from './db/client.js';
+import { persistBatch, persistCheckin } from './db/persist.js';
+import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
-function main(): void {
+async function main(): Promise<void> {
   const seedB64 = process.env['APERTURE_INGEST_PRIVATE_SEED'];
   const tokens = (process.env['APERTURE_TOKENS'] ?? '')
     .split(',')
     .map((t) => t.trim())
     .filter((t) => t !== '');
   const port = Number(process.env['APERTURE_PORT'] ?? 8788);
+  const dbUrl = process.env['APERTURE_DB_URL'];
+
+  let db: Db | undefined;
+  if (dbUrl) {
+    const opened = await openDb(dbUrl);
+    db = opened.db;
+    console.log('postgres persistence enabled (migrations applied)');
+  } else {
+    console.log('APERTURE_DB_URL not set — in-memory mode (solo/dev)');
+  }
 
   const app = new Hono();
-  app.get('/healthz', (c) => c.json({ ok: true }));
+  app.get('/healthz', (c) => c.json({ ok: true, persistence: db ? 'postgres' : 'memory' }));
 
   const batches: IngestBatch[] = [];
   app.route(
@@ -29,24 +44,69 @@ function main(): void {
     ingestRoutes({
       ingestPrivateSeed: seedB64 ? Uint8Array.from(Buffer.from(seedB64, 'base64')) : undefined,
       tokens: new Set(tokens),
-      onBatch: (b) => {
-        batches.push(b);
+      onBatch: async (b) => {
         const actions = b.sessions.reduce((n, s) => n + s.actions.length, 0);
-        console.log(
-          `ingest: ${b.batchId} — ${b.sessions.length} sessions, ${actions} actions, ` +
-            `${b.mcpServers?.length ?? 0} mcp, ${b.secretExposures?.length ?? 0} credential exposures`,
-        );
+        if (db) {
+          const stats = await persistBatch(db, b);
+          console.log(
+            `ingest: ${b.batchId} — ${stats.dedupedBatch ? 'DEDUPED replay' : `${stats.sessions} sessions, ${stats.actions} actions persisted`}`,
+          );
+        } else {
+          batches.push(b);
+          console.log(`ingest: ${b.batchId} — ${b.sessions.length} sessions, ${actions} actions (memory)`);
+        }
       },
     }),
   );
-  app.get('/api/v1/stats', (c) =>
-    c.json({
+
+  const collector = collectorRoutes({
+    tokens: new Set(tokens),
+    onCheckin: db ? (ck) => persistCheckin(db, ck) : undefined,
+  });
+  app.route('/', collector.routes);
+
+  app.get('/api/v1/stats', async (c) => {
+    if (db) {
+      const [s] = await db.select({ n: sql<number>`count(*)::int` }).from(sessions);
+      const [a] = await db.select({ n: sql<number>`count(*)::int` }).from(actionEvents);
+      const [b] = await db.select({ n: sql<number>`count(*)::int` }).from(machines);
+      return c.json({ sessions: s?.n ?? 0, actions: a?.n ?? 0, machines: b?.n ?? 0 });
+    }
+    return c.json({
       batches: batches.length,
       sessions: batches.reduce((n, b) => n + b.sessions.length, 0),
-    }),
-  );
-  const collector = collectorRoutes({ tokens: new Set(tokens) });
-  app.route('/', collector.routes);
+    });
+  });
+
+  if (db) {
+    const pgDb = db;
+    app.get('/api/v1/sessions', async (c) => {
+      const limit = Math.min(Number(c.req.query('limit') ?? 50), 200);
+      const rows = await pgDb.select().from(sessions).orderBy(desc(sessions.startedAt)).limit(limit);
+      return c.json({ sessions: rows });
+    });
+    app.get('/api/v1/actions', async (c) => {
+      const limit = Math.min(Number(c.req.query('limit') ?? 100), 500);
+      const cls = c.req.query('class');
+      const rows = cls
+        ? await pgDb.select().from(actionEvents).where(sql`${actionEvents.toolClass} = ${cls}`).orderBy(desc(actionEvents.ts)).limit(limit)
+        : await pgDb.select().from(actionEvents).orderBy(desc(actionEvents.ts)).limit(limit);
+      return c.json({ actions: rows });
+    });
+    // DB-backed machines view (health recomputed at read time).
+    app.get('/api/v1/machines/db', async (c) => {
+      const rows = await pgDb.select().from(machines);
+      const nowMs = Date.now();
+      return c.json({
+        machines: rows.map((m) => ({
+          ...m,
+          health: m.lastCheckin
+            ? classify(m.lastCheckin.getTime(), m.intervalMinutes, (m.sourceErrors ?? []).length > 0, nowMs, 72)
+            : 'silent',
+        })),
+      });
+    });
+  }
 
   if (!seedB64) {
     console.warn('APERTURE_INGEST_PRIVATE_SEED not set — ingest will fail closed (503)');
@@ -56,4 +116,4 @@ function main(): void {
   });
 }
 
-main();
+void main();

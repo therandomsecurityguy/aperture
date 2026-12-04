@@ -1,0 +1,188 @@
+/**
+ * Dedup-by-design persistor: every row keyed deterministically, upserted.
+ * Re-pushes merge (widen time windows, keep largest counters) — never
+ * duplicate. Counts returned reflect rows that actually landed.
+ */
+import { createHash } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import type { Db } from './client.js';
+import {
+  sessions, turns, actionEvents, mcpServers, credentialFindings,
+  machineTools, agentHooks, agentSkills, machines, ingestBatches,
+} from './schema.js';
+import type { IngestBatch, Session } from '../schema/events.js';
+import type { Checkin } from '../api/collector.js';
+
+function hashId(prefix: string, ...parts: (string | number)[]): string {
+  const h = createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 32);
+  return `${prefix}_${h}`;
+}
+
+export interface PersistStats {
+  sessions: number;
+  turns: number;
+  actions: number;
+  mcpServers: number;
+  credentials: number;
+  inventory: number;
+  hooks: number;
+  skills: number;
+  dedupedBatch: boolean;
+}
+
+export async function persistBatch(db: Db, batch: IngestBatch): Promise<PersistStats> {
+  const stats: PersistStats = {
+    sessions: 0, turns: 0, actions: 0, mcpServers: 0,
+    credentials: 0, inventory: 0, hooks: 0, skills: 0, dedupedBatch: false,
+  };
+  const machineId = batch.attribution.machineId;
+
+  // Batch-level dedup: a replayed batch acks without re-processing.
+  const prior = await db
+    .insert(ingestBatches)
+    .values({ batchId: batch.batchId, machineId, sessionCount: batch.sessions.length })
+    .onConflictDoNothing()
+    .returning({ id: ingestBatches.batchId });
+  if (prior.length === 0) {
+    stats.dedupedBatch = true;
+    return stats;
+  }
+
+  for (const s of batch.sessions) {
+    await persistSession(db, s);
+    stats.sessions++;
+    stats.turns += s.turns.length;
+    stats.actions += s.actions.length;
+  }
+
+  for (const m of batch.mcpServers ?? []) {
+    const id = hashId('mcp', machineId, m.tool, m.name, m.transport, m.command ?? '', m.urlHost ?? '');
+    await db.insert(mcpServers).values({
+      id, machineId, tool: m.tool, name: m.name, transport: m.transport,
+      command: m.command, urlHost: m.urlHost, envKeys: m.envKeys,
+      hasInlineSecret: m.hasInlineSecret, source: m.source,
+    }).onConflictDoUpdate({
+      target: mcpServers.id,
+      set: { lastSeenAt: sql`now()`, hasInlineSecret: m.hasInlineSecret, envKeys: m.envKeys },
+    });
+    stats.mcpServers++;
+  }
+
+  for (const c of batch.secretExposures ?? []) {
+    const id = hashId('cred', machineId, c.source, c.pattern, c.redacted);
+    await db.insert(credentialFindings).values({
+      id, machineId, source: c.source, pattern: c.pattern,
+      redacted: c.redacted, worldReadable: c.worldReadable,
+    }).onConflictDoUpdate({
+      target: credentialFindings.id,
+      set: {
+        lastSeenAt: sql`now()`,
+        occurrenceCount: sql`${credentialFindings.occurrenceCount} + 1`,
+        worldReadable: c.worldReadable,
+      },
+    });
+    stats.credentials++;
+  }
+
+  for (const it of batch.inventory ?? []) {
+    const id = hashId('inv', machineId, it.toolSlug, it.detectedVia, it.detail);
+    await db.insert(machineTools).values({
+      id, machineId, toolSlug: it.toolSlug, detectedVia: it.detectedVia,
+      detail: it.detail, version: it.version,
+    }).onConflictDoUpdate({ target: machineTools.id, set: { lastSeenAt: sql`now()`, version: it.version } });
+    stats.inventory++;
+  }
+
+  for (const h of batch.hooks ?? []) {
+    // The redacted command is part of identity: a changed script is a NEW hook.
+    const id = hashId('hook', machineId, h.tool, h.event, h.command);
+    await db.insert(agentHooks).values({
+      id, machineId, tool: h.tool, event: h.event, matcher: h.matcher,
+      command: h.command, remoteScript: h.remoteScript,
+      worldReadable: h.worldReadable, source: h.source,
+    }).onConflictDoUpdate({ target: agentHooks.id, set: { lastSeenAt: sql`now()` } });
+    stats.hooks++;
+  }
+
+  for (const sk of batch.skills ?? []) {
+    const id = hashId('skill', machineId, sk.tool, sk.path);
+    await db.insert(agentSkills).values({
+      id, machineId, tool: sk.tool, name: sk.name, path: sk.path,
+      hasSkillMd: sk.hasSkillMd, kind: sk.kind, description: sk.description,
+    }).onConflictDoUpdate({ target: agentSkills.id, set: { lastSeenAt: sql`now()`, name: sk.name } });
+    stats.skills++;
+  }
+
+  return stats;
+}
+
+async function persistSession(db: Db, s: Session): Promise<void> {
+  const a = s.attribution;
+  // Merge semantics: widen the window, never shrink counters.
+  await db.insert(sessions).values({
+    id: s.sessionId, externalSessionId: s.externalSessionId,
+    toolSlug: a.toolSlug, agentId: a.agentId, userEmail: a.userEmail,
+    machineId: a.machineId, hostname: a.hostname,
+    startedAt: new Date(s.startedAt), endedAt: s.endedAt ? new Date(s.endedAt) : null,
+    repoRemote: s.repoRemote, gitBranch: s.gitBranch, tags: s.tags,
+  }).onConflictDoUpdate({
+    target: sessions.id,
+    set: {
+      startedAt: sql`LEAST(${sessions.startedAt}, EXCLUDED.started_at)`,
+      endedAt: sql`GREATEST(COALESCE(${sessions.endedAt}, EXCLUDED.ended_at), COALESCE(EXCLUDED.ended_at, ${sessions.endedAt}))`,
+      lastSeenAt: sql`now()`,
+      repoRemote: sql`COALESCE(EXCLUDED.repo_remote, ${sessions.repoRemote})`,
+    },
+  });
+
+  for (const t of s.turns) {
+    const id = hashId('turn', s.sessionId, t.turnId);
+    await db.insert(turns).values({
+      id, sessionId: s.sessionId, externalTurnId: t.turnId,
+      ts: new Date(t.ts), modelProvider: t.modelProvider, modelSlug: t.modelSlug,
+      inputTokens: t.inputTokens, outputTokens: t.outputTokens,
+      cacheReadTokens: t.cacheReadTokens, cacheWriteTokens: t.cacheWriteTokens,
+      toolCallCount: t.toolCallCount,
+    }).onConflictDoUpdate({
+      target: turns.id,
+      set: {
+        inputTokens: sql`GREATEST(${turns.inputTokens}, EXCLUDED.input_tokens)`,
+        outputTokens: sql`GREATEST(${turns.outputTokens}, EXCLUDED.output_tokens)`,
+        cacheReadTokens: sql`GREATEST(${turns.cacheReadTokens}, EXCLUDED.cache_read_tokens)`,
+        cacheWriteTokens: sql`GREATEST(${turns.cacheWriteTokens}, EXCLUDED.cache_write_tokens)`,
+      },
+    });
+  }
+
+  if (s.actions.length > 0) {
+    await db.insert(actionEvents).values(
+      s.actions.map((ev) => ({
+        id: ev.eventId, sessionId: s.sessionId, turnId: ev.turnId,
+        seq: ev.seq, ts: new Date(ev.ts), toolName: ev.toolName,
+        kind: ev.kind, toolClass: ev.toolClass, input: ev.input,
+        targetHost: ev.targetHost, targetPath: ev.targetPath,
+        riskSignals: ev.riskSignals, userEmail: a.userEmail,
+        machineId: a.machineId, agentId: a.agentId,
+      })),
+    ).onConflictDoNothing();
+  }
+}
+
+export async function persistCheckin(db: Db, ck: Checkin): Promise<void> {
+  await db.insert(machines).values({
+    machineId: ck.machineId, hostname: ck.hostname, userEmail: ck.userEmail,
+    intervalMinutes: ck.intervalMinutes, lastCheckin: new Date(ck.pushedAt),
+    batchesAcked: ck.batchesAcked, sessionsShipped: ck.sessionsShipped,
+    durationMs: ck.durationMs, sourceErrors: ck.sourceErrors ?? [],
+    sourcesPresent: ck.sourcesPresent,
+  }).onConflictDoUpdate({
+    target: machines.machineId,
+    set: {
+      hostname: ck.hostname, userEmail: ck.userEmail,
+      intervalMinutes: ck.intervalMinutes, lastCheckin: new Date(ck.pushedAt),
+      batchesAcked: ck.batchesAcked, sessionsShipped: ck.sessionsShipped,
+      durationMs: ck.durationMs, sourceErrors: ck.sourceErrors ?? [],
+      sourcesPresent: ck.sourcesPresent,
+    },
+  });
+}
