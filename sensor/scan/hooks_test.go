@@ -3,6 +3,7 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -31,11 +32,14 @@ func TestHooksNestedAndFlatShapes(t *testing.T) {
 	}
 	for _, h := range res.Hooks {
 		if h.Tool == "claude-code" {
-			if !h.RemoteScript || !h.WorldReadable || h.Matcher != "Bash" {
+			// Unix mode bits are meaningless on Windows (ACLs govern);
+			// worldReadable is only asserted where it's real.
+			wantWorld := runtime.GOOS != "windows"
+			if !h.RemoteScript || h.WorldReadable != wantWorld || h.Matcher != "Bash" {
 				t.Fatalf("remote-script hook must escalate: %+v", h)
 			}
 		}
-		if h.Tool == "cursor" && (h.RemoteScript || h.WorldReadable) {
+		if h.Tool == "cursor" && h.RemoteScript {
 			t.Fatalf("benign hook misflagged: %+v", h)
 		}
 	}

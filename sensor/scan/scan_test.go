@@ -3,6 +3,7 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -66,8 +67,8 @@ func TestCredentialsRedactedEvidence(t *testing.T) {
 		if !strings.Contains(e.Redacted, "…") {
 			t.Fatal("evidence must be masked")
 		}
-		if !e.WorldReadable {
-			t.Fatal("0644 file must be flagged world-readable")
+		if runtime.GOOS != "windows" && !e.WorldReadable {
+			t.Fatal("0644 file must be flagged world-readable (unix)")
 		}
 	}
 }
