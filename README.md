@@ -21,7 +21,7 @@ Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 | Component | What exists |
 |---|---|
 | `sensor/` (Go) | PQC crypto module; cross-OS path registry; **top-5 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI); **discovery scanners** (MCP configs, credential homes, inventory, **hooks + skills**); on-device redaction; SQLite cursors/outbox; lossless sealed push; **background collector** (launchd / systemd / Scheduled Task, self-heal, checkin) |
-| `server/` (TypeScript) | Zod event schema v1; PQC capture-key module + keygen CLI; sealed ingest endpoint (dedup, fail-closed); **collector health** (`/api/v1/collector/checkin`, `/api/v1/machines` — ok/failing/late/silent vs each machine's own interval) |
+| `server/` (TypeScript) | Zod event schema v1; PQC capture-key module + keygen CLI; sealed ingest endpoint (dedup, fail-closed); collector health (ok/failing/late/silent); **Postgres persistence** (Drizzle, append-only migrations, dedup-by-design upserts) with in-memory solo mode |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
 
@@ -34,12 +34,15 @@ cd sensor && go run ./cmd/aperture-sensor scan
 # Preview a push
 go run ./cmd/aperture-sensor push --dry-run
 
-# End-to-end: keygen → server → push
-go run ./cmd/aperture-sensor capture keygen   # keep the private seed in a vault
-cd ../server
+# End-to-end with Postgres persistence:
+docker compose up -d postgres
+cd server
+APERTURE_DB_URL=postgres://aperture:aperture@127.0.0.1:5435/aperture \
 APERTURE_INGEST_PRIVATE_SEED=<seed> APERTURE_TOKENS=<token> npx tsx src/serve.ts
+# (keygen: cd sensor && go run ./cmd/aperture-sensor capture keygen — vault the seed)
 # then, with APERTURE_SERVER_URL / APERTURE_TOKEN / APERTURE_INGEST_PUBLIC_KEY set:
 cd ../sensor && go run ./cmd/aperture-sensor push
+# query: /api/v1/stats /api/v1/sessions /api/v1/actions?class=dangerous /api/v1/machines/db
 ```
 
 ## Layout

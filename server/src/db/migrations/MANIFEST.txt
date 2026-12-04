@@ -1,0 +1,4 @@
+# Migrations are append-only. A shipped migration is never deleted,
+# renumbered, or edited — a database that already ran it would silently
+# disagree with the codebase. Add a line here for every new migration.
+0000_init

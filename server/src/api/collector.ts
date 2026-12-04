@@ -47,6 +47,8 @@ export interface CollectorOptions {
   tokens: Set<string>;
   staleHours?: number;
   now?: () => number;
+  /** Optional durable sink (Postgres) called after validation. */
+  onCheckin?: (ck: Checkin) => void | Promise<void>;
 }
 
 export function classify(
@@ -95,6 +97,7 @@ export function collectorRoutes(opts: CollectorOptions): {
       sourcesPresent: ck.sourcesPresent,
       health: classify(ms, ck.intervalMinutes, (ck.sourceErrors ?? []).length > 0, now(), staleHours),
     });
+    await opts.onCheckin?.(ck);
     return c.json({ ok: true });
   });
 
