@@ -1,6 +1,9 @@
 # Sensor build artifacts
 sensor/bin/
 
+# Web build output
+web/dist/
+
 # Aperture local state
 .aperture/
 
