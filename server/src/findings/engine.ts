@@ -1,0 +1,264 @@
+/**
+ * Findings engine — deterministic detection over the persisted telemetry.
+ *
+ * Contract: every finding is fingerprinted sha256(rule|anchor), UNIQUE.
+ * Re-scans are idempotent: recurrence updates last_seen_at and
+ * occurrence_count on the same row. Evidence is bounded (≤1KB serialized)
+ * and redacted. Findings are leads for a human, never automated
+ * conclusions — status transitions are human actions, audit-logged.
+ *
+ * Rules (plan §7):
+ *   trifecta_session   — private-data reach + untrusted content + egress
+ *                        path co-occur in one session (high)
+ *   injection_sequence — untrusted-content fetch followed by a
+ *                        write/destructive/dangerous action (high)
+ *   destructive_call   — destructive-class action executed (warn)
+ *   remote_script_hook — hook pipes a remote payload into a shell (high)
+ *   inline_mcp_secret  — MCP config carries an inline credential (high)
+ *   plaintext_token    — credential found in a machine home (high when
+ *                        world-readable, else warn)
+ *   unowned_agent      — agent owner is a @local fallback identity (warn)
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { actionEvents, sessions, mcpServers, credentialFindings, agentHooks } from '../db/schema.js';
+import { findings, auditLog, agents } from '../db/schema2.js';
+
+export type Severity = 'info' | 'warn' | 'high' | 'critical';
+
+export interface FindingCandidate {
+  rule: string;
+  severity: Severity;
+  anchor: string;
+  machineId?: string;
+  agentId?: string;
+  ownerEmail?: string;
+  title: string;
+  evidence: Record<string, unknown>;
+}
+
+export function fingerprint(rule: string, anchor: string): string {
+  return createHash('sha256').update(`${rule}|${anchor}`).digest('hex');
+}
+
+/** Bound evidence so a finding row can never carry unbounded content. */
+function boundEvidence(ev: Record<string, unknown>): Record<string, unknown> {
+  const s = JSON.stringify(ev);
+  if (s.length <= 1024) return ev;
+  return { truncated: true, summary: s.slice(0, 900) };
+}
+
+export interface UpsertStats {
+  created: number;
+  recurred: number;
+}
+
+/** Idempotent upsert: new fingerprint inserts; known fingerprint recurs. */
+export async function upsertFinding(db: Db, f: FindingCandidate): Promise<'created' | 'recurred'> {
+  const id = fingerprint(f.rule, f.anchor);
+  const inserted = await db
+    .insert(findings)
+    .values({
+      id,
+      rule: f.rule,
+      severity: f.severity,
+      anchor: f.anchor,
+      machineId: f.machineId,
+      agentId: f.agentId,
+      ownerEmail: f.ownerEmail,
+      title: f.title,
+      evidence: boundEvidence(f.evidence),
+    })
+    .onConflictDoNothing()
+    .returning({ id: findings.id });
+  if (inserted.length > 0) return 'created';
+  await db
+    .update(findings)
+    .set({
+      lastSeenAt: sql`now()`,
+      occurrenceCount: sql`${findings.occurrenceCount} + 1`,
+    })
+    .where(eq(findings.id, id));
+  return 'recurred';
+}
+
+const TRIFECTA = ['private_data_reach', 'untrusted_content', 'egress_path'] as const;
+
+/** Scan persisted telemetry and raise findings. Returns per-rule counts. */
+export async function runDetections(db: Db): Promise<UpsertStats> {
+  const stats: UpsertStats = { created: 0, recurred: 0 };
+  const raise = async (f: FindingCandidate): Promise<void> => {
+    const r = await upsertFinding(db, f);
+    stats[r === 'created' ? 'created' : 'recurred']++;
+  };
+
+  // ── session-grain rules ─────────────────────────────────────────────
+  const sessRows = await db.select().from(sessions).limit(2000);
+  for (const s of sessRows) {
+    const actions = await db
+      .select()
+      .from(actionEvents)
+      .where(eq(actionEvents.sessionId, s.id))
+      .orderBy(actionEvents.seq)
+      .limit(5000);
+    if (actions.length === 0) continue;
+
+    const signalSet = new Set<string>();
+    for (const a of actions) for (const sig of a.riskSignals ?? []) signalSet.add(sig);
+
+    // trifecta_session: all three legs co-occur.
+    if (TRIFECTA.every((sig) => signalSet.has(sig))) {
+      await raise({
+        rule: 'trifecta_session',
+        severity: 'high',
+        anchor: s.id,
+        machineId: s.machineId,
+        agentId: s.agentId,
+        ownerEmail: s.userEmail,
+        title: `Session combines private-data reach, untrusted content, and an egress path`,
+        evidence: {
+          sessionId: s.id,
+          tool: s.toolSlug,
+          signals: [...signalSet].slice(0, 8),
+          actionCount: actions.length,
+        },
+      });
+    }
+
+    // injection_sequence: untrusted-content action followed by a
+    // mutating/dangerous action later in the same session.
+    let untrustedAt = -1;
+    for (let i = 0; i < actions.length; i++) {
+      const a = actions[i]!;
+      const sigs = a.riskSignals ?? [];
+      if (sigs.includes('untrusted_content')) untrustedAt = i;
+      if (
+        untrustedAt >= 0 &&
+        i > untrustedAt &&
+        (a.toolClass === 'write' || a.toolClass === 'destructive' || a.toolClass === 'dangerous')
+      ) {
+        await raise({
+          rule: 'injection_sequence',
+          severity: 'high',
+          anchor: `${s.id}|${a.id}`,
+          machineId: s.machineId,
+          agentId: s.agentId,
+          ownerEmail: s.userEmail,
+          title: `Untrusted content followed by a ${a.toolClass} action in the same session`,
+          evidence: {
+            sessionId: s.id,
+            untrustedTool: actions[untrustedAt]?.toolName,
+            followupTool: a.toolName,
+            followupClass: a.toolClass,
+            input: a.input?.slice(0, 200),
+          },
+        });
+        break; // one finding per session sequence
+      }
+    }
+
+    // destructive_call: one durable finding per (session, tool).
+    const seenDestructive = new Set<string>();
+    for (const a of actions) {
+      if (a.toolClass !== 'destructive' || seenDestructive.has(a.toolName)) continue;
+      seenDestructive.add(a.toolName);
+      await raise({
+        rule: 'destructive_call',
+        severity: 'warn',
+        anchor: `${s.id}|${a.toolName}`,
+        machineId: s.machineId,
+        agentId: s.agentId,
+        ownerEmail: s.userEmail,
+        title: `Destructive-class action executed: ${a.toolName}`,
+        evidence: { sessionId: s.id, tool: a.toolName, input: a.input?.slice(0, 200) },
+      });
+    }
+  }
+
+  // ── config-grain rules ──────────────────────────────────────────────
+  for (const h of await db.select().from(agentHooks).limit(1000)) {
+    if (!h.remoteScript) continue;
+    await raise({
+      rule: 'remote_script_hook',
+      severity: 'high',
+      anchor: h.id,
+      machineId: h.machineId,
+      title: `${h.tool} hook pipes a remote payload into a shell (${h.event})`,
+      evidence: { event: h.event, command: h.command.slice(0, 200), source: h.source },
+    });
+  }
+
+  for (const m of await db.select().from(mcpServers).limit(1000)) {
+    if (!m.hasInlineSecret) continue;
+    await raise({
+      rule: 'inline_mcp_secret',
+      severity: 'high',
+      anchor: m.id,
+      machineId: m.machineId,
+      title: `MCP server "${m.name}" (${m.tool}) carries an inline credential`,
+      evidence: { name: m.name, transport: m.transport, source: m.source },
+    });
+  }
+
+  for (const c of await db.select().from(credentialFindings).limit(1000)) {
+    await raise({
+      rule: 'plaintext_token',
+      severity: c.worldReadable ? 'high' : 'warn',
+      anchor: c.id,
+      machineId: c.machineId,
+      title: `Plaintext ${c.pattern} in ${c.source}${c.worldReadable ? ' (world-readable)' : ''}`,
+      evidence: { pattern: c.pattern, redacted: c.redacted, worldReadable: c.worldReadable },
+    });
+  }
+
+  // ── identity rules ──────────────────────────────────────────────────
+  for (const a of await db.select().from(agents).limit(1000)) {
+    if (!a.ownerEmail.endsWith('@local')) continue;
+    await raise({
+      rule: 'unowned_agent',
+      severity: 'warn',
+      anchor: a.id,
+      machineId: a.machineId,
+      agentId: a.agentId,
+      title: `Agent ${a.agentId} has no resolvable human owner`,
+      evidence: { agentId: a.agentId, hostname: a.hostname },
+    });
+  }
+
+  return stats;
+}
+
+// ── lifecycle (human actions, audit-logged) ────────────────────────────
+
+const TRANSITIONS: Record<string, string[]> = {
+  acknowledge: ['open'],
+  resolve: ['open', 'acknowledged'],
+  ignore: ['open', 'acknowledged'],
+  reopen: ['resolved', 'ignored'],
+};
+
+export async function transitionFinding(
+  db: Db,
+  id: string,
+  action: keyof typeof TRANSITIONS,
+  actor: string,
+): Promise<{ ok: boolean; status?: string; error?: string }> {
+  const allowed = TRANSITIONS[action];
+  if (!allowed) return { ok: false, error: 'unknown action' };
+  const [row] = await db.select().from(findings).where(eq(findings.id, id)).limit(1);
+  if (!row) return { ok: false, error: 'not found' };
+  if (!allowed.includes(row.status)) {
+    return { ok: false, error: `cannot ${action} a ${row.status} finding` };
+  }
+  const next = action === 'reopen' ? 'open' : action === 'acknowledge' ? 'acknowledged' : action === 'resolve' ? 'resolved' : 'ignored';
+  await db.update(findings).set({ status: next }).where(and(eq(findings.id, id), eq(findings.status, row.status)));
+  await db.insert(auditLog).values({
+    id: randomUUID(),
+    actor,
+    action: `finding.${action}`,
+    target: id,
+    detail: { from: row.status, to: next, rule: row.rule },
+  });
+  return { ok: true, status: next };
+}

@@ -2,3 +2,4 @@
 # renumbered, or edited — a database that already ran it would silently
 # disagree with the codebase. Add a line here for every new migration.
 0000_init
+0001_phase2_agents_findings

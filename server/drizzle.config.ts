@@ -2,7 +2,7 @@ import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
   dialect: 'postgresql',
-  schema: './src/db/schema.ts',
+  schema: ['./src/db/schema.ts', './src/db/schema2.ts'],
   out: './src/db/migrations',
   dbCredentials: {
     url: process.env['APERTURE_DB_URL'] ?? 'postgres://aperture:aperture@127.0.0.1:5435/aperture',
