@@ -8,6 +8,7 @@
  */
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { desc, sql } from 'drizzle-orm';
 import { ingestRoutes } from './api/ingest.js';
 import { collectorRoutes, classify } from './api/collector.js';
@@ -56,6 +57,13 @@ async function main(): Promise<void> {
   }
 
   const app = new Hono();
+  // Global JSON body cap (memory-exhaustion guard); binary upload routes
+  // set their own larger limits at the route level.
+  app.use('/api/*', async (c, next) => {
+    const ct = c.req.header('Content-Type') ?? '';
+    if (ct.includes('application/octet-stream')) return next();
+    return bodyLimit({ maxSize: 1024 * 1024 })(c, next);
+  });
   app.get('/healthz', (c) => c.json({ ok: true, persistence: db ? 'postgres' : 'memory' }));
 
   const batches: IngestBatch[] = [];

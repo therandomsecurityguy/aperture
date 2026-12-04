@@ -1,0 +1,118 @@
+name: Release
+
+# Release cadence: one release every 5 commits on main (first-parent
+# count, i.e. merged PRs + direct commits). The workflow checks the
+# count on every push to main and cuts a release when it crosses the
+# next multiple of 5. Manual dispatch can force a release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force a release regardless of commit count'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    name: Release gate (every 5 commits)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_release: ${{ steps.gate.outputs.should_release }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: gate
+        run: |
+          COUNT=$(git rev-list --first-parent --count main)
+          echo "first-parent commits on main: $COUNT"
+          LATEST_TAG=$(git tag -l 'v0.*' --sort=-v:refname | head -1)
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            SHOULD=true
+          elif [ $((COUNT % 5)) -eq 0 ] && [ "$COUNT" -gt 0 ]; then
+            # Only release if this exact count hasn't been tagged yet.
+            MARK=$(git tag -l "release-count-$COUNT")
+            SHOULD=$([ -z "$MARK" ] && echo true || echo false)
+          else
+            SHOULD=false
+          fi
+          MINOR=$((COUNT / 5))
+          VERSION="v0.${MINOR}.0"
+          # Never reuse an existing version tag.
+          if git tag -l "$VERSION" | grep -q .; then
+            VERSION="v0.${MINOR}.$(date +%Y%m%d%H%M)"
+          fi
+          echo "should_release=$SHOULD" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "latest existing tag: ${LATEST_TAG:-none}"
+
+  release:
+    name: Build + publish
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - name: Build sensor binaries (all 6 targets)
+        working-directory: sensor
+        run: |
+          mkdir -p ../dist
+          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            ext=""; [ "$os" = "windows" ] && ext=".exe"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+              -o "../dist/aperture-sensor-$os-$arch$ext" ./cmd/aperture-sensor
+          done
+          cd ../dist && sha256sum aperture-sensor-* > SHA256SUMS.txt
+      - name: Release notes (commits since last tag)
+        run: |
+          PREV=$(git tag -l 'v0.*' --sort=-v:refname | head -1)
+          {
+            echo "## Aperture ${{ needs.check.outputs.version }}"
+            echo
+            echo "Agentic security observability — PQC-only sensor + server."
+            echo
+            echo "### Changes"
+            if [ -n "$PREV" ]; then
+              git log --first-parent --pretty='- %s' "$PREV"..HEAD
+            else
+              git log --first-parent --pretty='- %s' HEAD | head -30
+            fi
+            echo
+            echo "### Install"
+            echo '```bash'
+            echo '# download the binary for your OS/arch from the assets below, then:'
+            echo 'chmod +x aperture-sensor-*   # macOS/Linux'
+            echo './aperture-sensor-* doctor'
+            echo '```'
+            echo
+            echo "Verify downloads against SHA256SUMS.txt."
+          } > notes.md
+      - name: Tag + GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ needs.check.outputs.version }}"
+          COUNT=$(git rev-list --first-parent --count main)
+          git tag "$VERSION"
+          git tag "release-count-$COUNT"
+          git push origin "$VERSION" "release-count-$COUNT"
+          gh release create "$VERSION" dist/* notes.md \
+            --title "Aperture $VERSION" --notes-file notes.md
