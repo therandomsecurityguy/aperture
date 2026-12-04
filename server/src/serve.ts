@@ -9,6 +9,7 @@
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { ingestRoutes } from './api/ingest.js';
+import { collectorRoutes } from './api/collector.js';
 import type { IngestBatch } from './schema/events.js';
 
 function main(): void {
@@ -44,6 +45,8 @@ function main(): void {
       sessions: batches.reduce((n, b) => n + b.sessions.length, 0),
     }),
   );
+  const collector = collectorRoutes({ tokens: new Set(tokens) });
+  app.route('/', collector.routes);
 
   if (!seedB64) {
     console.warn('APERTURE_INGEST_PRIVATE_SEED not set — ingest will fail closed (503)');

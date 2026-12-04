@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/aperture-security/aperture/sensor/collector"
 	"github.com/aperture-security/aperture/sensor/contract"
 	"github.com/aperture-security/aperture/sensor/crypto"
 	"github.com/aperture-security/aperture/sensor/paths"
@@ -33,6 +34,8 @@ func usage() {
 Usage:
   aperture-sensor scan [--json] [--dry-run]   scan sources + discovery surfaces
   aperture-sensor push [--dry-run]            scan and push to the central server
+  aperture-sensor collector install|status|repair|uninstall
+                                              background push schedule (launchd/systemd/schtasks)
   aperture-sensor paths [--json] [--all]      discover known source paths
   aperture-sensor doctor                      config / sources / state health
   aperture-sensor capture keygen              generate an ML-KEM-1024 capture keypair
@@ -58,6 +61,8 @@ func main() {
 		err = cmdScan(args[1:])
 	case "push":
 		err = cmdPush(args[1:])
+	case "collector":
+		err = cmdCollector(args[1:])
 	case "paths":
 		err = cmdPaths(args[1:])
 	case "doctor":
@@ -137,6 +142,9 @@ func collect(sinceMS int64) (*contract.IngestBatch, []string, error) {
 	creds := scan.Credentials()
 	batch.SecretExposures = creds.Exposures
 	batch.Inventory = scan.Inventory()
+	hooks := scan.Hooks()
+	batch.Hooks = hooks.Hooks
+	batch.Skills = scan.Skills()
 	// Bound the batch: discovery surfaces ride the FIRST chunk only.
 	// Interleave adapters round-robin so a single busy source can't starve
 	// the others out of the capped batch.
@@ -254,6 +262,7 @@ func cmdPush(args []string) error {
 		return err
 	}
 	now := time.Now().UnixMilli()
+	start := time.Now()
 	acked, err := client.Flush(st, batch, now)
 	if err != nil {
 		return err
@@ -269,7 +278,88 @@ func cmdPush(args []string) error {
 		}
 	}
 	fmt.Printf("pushed: %d batch(es) acked\n", len(acked))
+
+	// Self-heal: re-arm the schedule if it was disabled (best-effort).
+	if installed, _, _ := collector.Status(); installed {
+		_ = collector.Repair(collector.Options{})
+	}
+
+	// Checkin: report the outcome so the fleet panel sees this machine.
+	attr := sources.LocalAttribution("sensor")
+	ck := push.NewCheckin(attr.MachineID, attr.Hostname, attr.UserEmail, 30)
+	ck.BatchesAcked = len(acked)
+	ck.SessionsShipped = len(batch.Sessions)
+	ck.DurationMS = time.Since(start).Milliseconds()
+	ck.SourceErrors = warnings
+	for _, a := range adapters {
+		if a.Discover() {
+			ck.SourcesPresent = append(ck.SourcesPresent, a.Slug())
+		}
+	}
+	if err := client.SendCheckin(ck); err != nil {
+		fmt.Fprintln(os.Stderr, "warning: checkin failed:", err)
+	}
 	return nil
+}
+
+func cmdCollector(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("collector: install|status|repair|uninstall")
+	}
+	switch args[0] {
+	case "install":
+		fs := flag.NewFlagSet("collector install", flag.ContinueOnError)
+		interval := fs.Int("interval", 30, "push interval minutes")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		env := map[string]string{}
+		for _, k := range []string{"APERTURE_SERVER_URL", "APERTURE_TOKEN", "APERTURE_INGEST_PUBLIC_KEY", "APERTURE_USER_EMAIL"} {
+			if v := os.Getenv(k); v != "" {
+				env[k] = v
+			}
+		}
+		id, err := collector.Install(collector.Options{IntervalMinutes: *interval, Env: env})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("collector installed: %s (every %d min)\n", id, *interval)
+		// Install verification: the schedule must actually be loaded.
+		installed, detail, _ := collector.Status()
+		if !installed {
+			return fmt.Errorf("install verification FAILED: schedule not loaded (%s)", detail)
+		}
+		fmt.Println("install verified: schedule loaded")
+		return nil
+	case "status":
+		installed, detail, err := collector.Status()
+		if err != nil {
+			return err
+		}
+		if installed {
+			fmt.Println("collector: installed")
+		} else {
+			fmt.Println("collector: not installed")
+		}
+		if detail != "" {
+			fmt.Println(detail)
+		}
+		return nil
+	case "repair":
+		if err := collector.Repair(collector.Options{}); err != nil {
+			return err
+		}
+		fmt.Println("collector re-armed")
+		return nil
+	case "uninstall":
+		if err := collector.Uninstall(); err != nil {
+			return err
+		}
+		fmt.Println("collector removed")
+		return nil
+	default:
+		return fmt.Errorf("collector: unknown subcommand %q", args[0])
+	}
 }
 
 func cmdDoctor() error {

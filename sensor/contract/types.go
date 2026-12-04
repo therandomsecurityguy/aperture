@@ -94,6 +94,27 @@ type InventoryItem struct {
 	LastActivityAt string `json:"lastActivityAt,omitempty"`
 }
 
+// HookObservation is config-level agent automation (redacted command).
+type HookObservation struct {
+	Tool          string `json:"tool"`
+	Event         string `json:"event"`
+	Matcher       string `json:"matcher,omitempty"`
+	Command       string `json:"command"`
+	RemoteScript  bool   `json:"remoteScript"`
+	WorldReadable bool   `json:"worldReadable"`
+	Source        string `json:"source"`
+}
+
+// SkillObservation is an installed agent skill (names/paths only).
+type SkillObservation struct {
+	Tool        string `json:"tool"`
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	HasSkillMd  bool   `json:"hasSkillMd"`
+	Kind        string `json:"kind"`
+	Description string `json:"description,omitempty"`
+}
+
 // IngestBatch is one sensor push. Transport is additionally ML-KEM sealed.
 type IngestBatch struct {
 	BatchID         string                 `json:"batchId"`
@@ -104,6 +125,8 @@ type IngestBatch struct {
 	McpServers      []McpServerObservation `json:"mcpServers,omitempty"`
 	SecretExposures []SecretExposure       `json:"secretExposures,omitempty"`
 	Inventory       []InventoryItem        `json:"inventory,omitempty"`
+	Hooks           []HookObservation      `json:"hooks,omitempty"`
+	Skills          []SkillObservation     `json:"skills,omitempty"`
 }
 
 var (
@@ -180,6 +203,25 @@ func Validate(b *IngestBatch) error {
 	for i, it := range b.Inventory {
 		if it.ToolSlug == "" || !detectedVia[it.DetectedVia] || it.Detail == "" {
 			return fmt.Errorf("inventory[%d]: toolSlug/detectedVia/detail invalid", i)
+		}
+	}
+	if len(b.Hooks) > 100 {
+		return fmt.Errorf("hooks: max 100")
+	}
+	for i, h := range b.Hooks {
+		if h.Tool == "" || h.Event == "" || h.Command == "" || len(h.Command) > 300 || h.Source == "" {
+			return fmt.Errorf("hooks[%d]: tool/event/command(≤300)/source required", i)
+		}
+	}
+	if len(b.Skills) > 200 {
+		return fmt.Errorf("skills: max 200")
+	}
+	for i, s := range b.Skills {
+		if s.Tool == "" || s.Name == "" || s.Path == "" {
+			return fmt.Errorf("skills[%d]: tool/name/path required", i)
+		}
+		if s.Kind != "skill" && s.Kind != "command" {
+			return fmt.Errorf("skills[%d]: kind must be skill|command", i)
 		}
 	}
 	return nil

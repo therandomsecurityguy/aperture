@@ -11,7 +11,8 @@ sensor/    Go module (go 1.27) — endpoint sensor
   redact/    Secret catalog + redaction — raw secrets NEVER ship
   sources/   Adapter contract + classification; top-5 adapters:
              claudecode/ codex/ cursor/ opencode/ geminicli/
-  scan/      MCP / credential / inventory discovery scanners
+  scan/      MCP / credential / inventory / hooks / skills scanners
+  collector/ Schedule install + self-heal (launchd/systemd/schtasks)
   state/     SQLite cursors + outbox (advance only on server ack)
   push/      Sealed push client (fail-closed without ingest key)
   contract/  Go mirror of the server Zod schema + fixture validation
@@ -19,7 +20,8 @@ sensor/    Go module (go 1.27) — endpoint sensor
 server/    TypeScript ESM (strict) — central server
   src/schema/  Zod event schema v1 — SINGLE SOURCE OF TRUTH for API shapes
   src/crypto/  PQC seal/sign (@noble/post-quantum, seed-based key forms)
-  src/api/     Sealed ingest endpoint (batch-id dedup, fail-closed)
+  src/api/     Sealed ingest endpoint (batch-id dedup, fail-closed);
+               collector checkin + machine health (ok/failing/late/silent)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines
   events/      ingest batch fixtures (valid + must-reject)
