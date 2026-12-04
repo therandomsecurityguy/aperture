@@ -41,6 +41,7 @@ server/    TypeScript ESM (strict) — central server
   src/capture/ Sealed capture sink + API (ciphertext-only storage,
                owner/admin retrieval with vault seed, audit-logged)
   src/api/enforce.ts  Revocations + global halt; sensor policy bundle
+  src/analytics/  Credential posture (age/exposure/recurrence, grades)
   src/dashboard/ Server-rendered single pane of glass (/, /findings, …)
   src/cli/     aperture-server CLI
 contract/  Shared fixtures validated by BOTH pipelines

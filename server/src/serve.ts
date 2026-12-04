@@ -31,6 +31,7 @@ import { createHolds, expireHolds } from './governance/holds.js';
 import { captureRoutes } from './capture/api.js';
 import { captureConfigFromEnv } from './capture/sink.js';
 import { enforceRoutes } from './api/enforce.js';
+import { machinePosture, credentialPosture } from './analytics/posture.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -188,6 +189,16 @@ async function main(): Promise<void> {
         return c.json({ error: 'unauthorized' }, 401);
       }
       return c.json(await projectionReport(pgDb, DEFAULT_POLICY));
+    });
+    app.get('/api/v1/posture', async (c) => {
+      const auth = c.req.header('Authorization') ?? '';
+      if (!tokens.includes(auth.startsWith('Bearer ') ? auth.slice(7) : '')) {
+        return c.json({ error: 'unauthorized' }, 401);
+      }
+      return c.json({
+        machines: await machinePosture(pgDb),
+        credentials: await credentialPosture(pgDb),
+      });
     });
     app.get('/api/v1/sessions', async (c) => {
       const limit = Math.min(Number(c.req.query('limit') ?? 50), 200);
