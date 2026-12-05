@@ -53,6 +53,7 @@ Usage:
   aperture-sensor decoy plant --id ID --path P --value V --fingerprint F
                                               plant a server-minted canary (value used once)
   aperture-sensor decoy check                 report canary reads/removals to the server
+  aperture-sensor verify-release <file> <sig> verify a release file (ML-DSA-87)
   aperture-sensor paths [--json] [--all]      discover known source paths
   aperture-sensor doctor                      config / sources / state health
   aperture-sensor capture keygen              generate an ML-KEM-1024 capture keypair
@@ -86,6 +87,8 @@ func main() {
 		err = cmdMcpProxy(args[1:])
 	case "decoy":
 		err = cmdDecoy(args[1:])
+	case "verify-release":
+		err = cmdVerifyRelease(args[1:])
 	case "paths":
 		err = cmdPaths(args[1:])
 	case "doctor":

@@ -81,6 +81,17 @@ jobs:
               -o "../dist/aperture-sensor-$os-$arch$ext" ./cmd/aperture-sensor
           done
           cd ../dist && sha256sum aperture-sensor-* > SHA256SUMS.txt
+      - name: Sign checksums (ML-DSA-87 release root)
+        working-directory: sensor
+        env:
+          APERTURE_RELEASE_SIGNING_SEED: ${{ secrets.APERTURE_RELEASE_SIGNING_SEED }}
+        run: |
+          if [ -z "$APERTURE_RELEASE_SIGNING_SEED" ]; then
+            echo "::warning::APERTURE_RELEASE_SIGNING_SEED secret not set — release ships UNSIGNED (checksums only)"
+            exit 0
+          fi
+          go run ./cmd/sign-release ../dist/SHA256SUMS.txt ../dist/SHA256SUMS.txt.sig
+          cp ../contract/release-signing.pub ../dist/release-signing.pub
       - name: Release notes (commits since last tag)
         run: |
           PREV=$(git tag -l 'v0.*' --sort=-v:refname | head -1)
@@ -104,6 +115,10 @@ jobs:
             echo '```'
             echo
             echo "Verify downloads against SHA256SUMS.txt."
+            echo "When SHA256SUMS.txt.sig is present, verify the release root signature:"
+            echo '```bash'
+            echo 'aperture-sensor verify-release SHA256SUMS.txt SHA256SUMS.txt.sig'
+            echo '```'
           } > notes.md
       - name: Tag + GitHub release
         env:

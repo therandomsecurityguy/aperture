@@ -35,7 +35,17 @@ built assets is cut at the next multiple of 5 (or forced manually).
 
 ## Security note
 
-Release binaries are unsigned in v0 (checksums only). Apple notarization
-and Windows Authenticode are platform-imposed classical signatures;
-per plan §6.3 an ML-DSA release signature will accompany them when
-signing infrastructure lands. Verify SHA256SUMS.txt until then.
+Releases are signed with **ML-DSA-87** (FIPS 204) when the
+`APERTURE_RELEASE_SIGNING_SEED` CI secret is configured: the release
+includes `SHA256SUMS.txt.sig` + `release-signing.pub`. Verify with:
+
+```bash
+aperture-sensor verify-release SHA256SUMS.txt SHA256SUMS.txt.sig
+```
+
+The public root key is committed at `contract/release-signing.pub` and
+embedded in the sensor binary — verification never trusts the release
+channel. Without the secret, releases ship checksums-only with a CI
+warning. Apple notarization / Windows Authenticode remain
+platform-imposed classical signatures (plan §6.3); the ML-DSA signature
+is Aperture's own trust anchor alongside them.

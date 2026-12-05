@@ -49,6 +49,20 @@ func GenerateSignKey(p SignParams) (*SignKeyPair, error) {
 	return &SignKeyPair{private: sk}, nil
 }
 
+// GenerateSignKeyFromSeed reconstructs a keypair from its 32-byte seed
+// (deterministic — release signing from a vault-held seed).
+func GenerateSignKeyFromSeed(p SignParams, seed []byte) (*SignKeyPair, error) {
+	mp, err := params(p)
+	if err != nil {
+		return nil, err
+	}
+	sk, err := mldsa.NewPrivateKey(mp, seed)
+	if err != nil {
+		return nil, fmt.Errorf("mldsa seed: %w", err)
+	}
+	return &SignKeyPair{private: sk}, nil
+}
+
 // PublicBytes returns the raw FIPS 204 public-key encoding.
 func (k *SignKeyPair) PublicBytes() []byte { return k.private.PublicKey().Bytes() }
 
