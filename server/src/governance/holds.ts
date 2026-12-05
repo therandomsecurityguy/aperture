@@ -114,5 +114,28 @@ export async function decideHold(
     id: randomUUID(), actor, action: `hold.${decision}`, target: id,
     detail: { sourceKind: row.sourceKind, sourceId: row.sourceId },
   });
+  // Approval → enforcement linkage: an approved policy_decision hold
+  // grants a TIME-BOXED, agent+class-scoped override (never blanket).
+  if (decision === 'approve' && row.sourceKind === 'policy_decision' && row.agentId) {
+    const ctx = row.context as { toolClass?: string };
+    if (ctx.toolClass) {
+      const { policyGrants } = await import('../db/schema6.js');
+      await db.insert(policyGrants).values({
+        id: `grant_${id}`,
+        holdId: id,
+        agentId: row.agentId,
+        toolClass: ctx.toolClass,
+        grantedBy: actor,
+        expiresAt: new Date(Date.now() + 4 * 3_600_000), // 4h default
+      }).onConflictDoUpdate({
+        target: policyGrants.id,
+        set: { active: true, grantedBy: actor, expiresAt: new Date(Date.now() + 4 * 3_600_000) },
+      });
+      await db.insert(auditLog).values({
+        id: randomUUID(), actor, action: 'grant.create', target: `grant_${id}`,
+        detail: { agentId: row.agentId, toolClass: ctx.toolClass, ttlHours: 4 },
+      });
+    }
+  }
   return { ok: true, status: next };
 }

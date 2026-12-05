@@ -23,3 +23,21 @@ export const revocations = pgTable(
   },
   (t) => [uniqueIndex('revocations_agent_machine_uq').on(t.agentId, t.machineId)],
 );
+
+/** Temporary class overrides granted by an approved hold (plan U9→U10
+ * linkage): an approval lets a specific agent run a held class until
+ * expiry — scoped, time-boxed, audit-logged, never a blanket allow. */
+export const policyGrants = pgTable(
+  'policy_grants',
+  {
+    id: text('id').primaryKey(), // grant_<hold id>
+    holdId: text('hold_id').notNull(),
+    agentId: text('agent_id').notNull(),
+    toolClass: text('tool_class').notNull(),
+    grantedBy: text('granted_by').notNull(),
+    grantedAt: timestamp('granted_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    active: boolean('active').notNull().default(true),
+  },
+  (t) => [uniqueIndex('policy_grants_hold_uq').on(t.holdId)],
+);

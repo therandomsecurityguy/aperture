@@ -20,6 +20,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/crypto"
 	"github.com/aperture-security/aperture/sensor/decoy"
 	"github.com/aperture-security/aperture/sensor/enforce"
+	"github.com/aperture-security/aperture/sensor/hooksinstall"
 	"github.com/aperture-security/aperture/sensor/mcpproxy"
 	"github.com/aperture-security/aperture/sensor/paths"
 	"github.com/aperture-security/aperture/sensor/push"
@@ -54,6 +55,7 @@ Usage:
                                               plant a server-minted canary (value used once)
   aperture-sensor decoy check                 report canary reads/removals to the server
   aperture-sensor verify-release <file> <sig> verify a release file (ML-DSA-87)
+  aperture-sensor hooks install|uninstall     wire Claude Code PreToolUse to the decision endpoint (opt-in; writes agent config)
   aperture-sensor paths [--json] [--all]      discover known source paths
   aperture-sensor doctor                      config / sources / state health
   aperture-sensor capture keygen              generate an ML-KEM-1024 capture keypair
@@ -89,6 +91,8 @@ func main() {
 		err = cmdDecoy(args[1:])
 	case "verify-release":
 		err = cmdVerifyRelease(args[1:])
+	case "hooks":
+		err = cmdHooks(args[1:])
 	case "paths":
 		err = cmdPaths(args[1:])
 	case "doctor":
@@ -503,6 +507,35 @@ func cmdDecoy(args []string) error {
 		return nil
 	default:
 		return fmt.Errorf("decoy: unknown subcommand %q", args[0])
+	}
+}
+
+func cmdHooks(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("hooks: install|uninstall")
+	}
+	home, _ := os.UserHomeDir()
+	settings := filepath.Join(home, ".claude", "settings.json")
+	endpoint := os.Getenv("APERTURE_ENFORCE_ENDPOINT")
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:8790"
+	}
+	switch args[0] {
+	case "install":
+		fmt.Println("NOTE: this writes ~/.claude/settings.json (opt-in agent-config modification).")
+		if err := hooksinstall.InstallClaude(settings, endpoint, os.Getenv("APERTURE_ENFORCE_TOKEN")); err != nil {
+			return err
+		}
+		fmt.Printf("PreToolUse hook installed → %s/decide (fail-closed: unreachable endpoint ⇒ ask)\n", endpoint)
+		return nil
+	case "uninstall":
+		if err := hooksinstall.UninstallClaude(settings); err != nil {
+			return err
+		}
+		fmt.Println("Aperture hook removed; other hooks untouched")
+		return nil
+	default:
+		return fmt.Errorf("hooks: unknown subcommand %q", args[0])
 	}
 }
 

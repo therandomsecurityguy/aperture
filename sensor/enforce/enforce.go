@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -27,13 +28,21 @@ type Decision struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
+// Grant is a time-boxed per-agent class override from an approved hold.
+type Grant struct {
+	AgentID   string    `json:"agentId"`
+	ToolClass string    `json:"toolClass"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
 // Policy mirrors the server's class rules (observe-mode config shape).
 type Policy struct {
-	Mode             string            `json:"mode"` // off | observe | enforce
+	Mode             string            `json:"mode"`           // off | observe | enforce
 	ClassDecisions   map[string]string `json:"classDecisions"` // class → allow|hold|block
 	TrifectaEscalate bool              `json:"trifectaEscalation"`
 	RevokedAgents    []string          `json:"revokedAgents"`
 	GlobalHalt       bool              `json:"globalHalt"`
+	Grants           []Grant           `json:"grants"`
 	FetchedAt        time.Time         `json:"-"`
 	TTL              time.Duration     `json:"-"`
 }
@@ -104,6 +113,27 @@ type Request struct {
 	RiskSignals []string `json:"riskSignals"`
 }
 
+// ClassifyByName maps a harness tool name to a consequence class when
+// the caller doesn't supply one (hooks know names, not classes).
+// Conservative defaults: unknown ⇒ write (routed through policy).
+func ClassifyByName(name string) string {
+	l := strings.ToLower(name)
+	switch {
+	case strings.Contains(l, "delete") || strings.Contains(l, "drop") || strings.Contains(l, "destroy"):
+		return "destructive"
+	case l == "bash" || strings.Contains(l, "shell") || strings.Contains(l, "exec"):
+		return "write"
+	case l == "read" || l == "grep" || l == "glob" || strings.HasPrefix(l, "get_") || strings.HasPrefix(l, "list_"):
+		return "read"
+	case l == "edit" || l == "write" || strings.Contains(l, "patch"):
+		return "write"
+	case strings.Contains(l, "fetch") || strings.Contains(l, "web") || strings.Contains(l, "send"):
+		return "sensitive"
+	default:
+		return "write"
+	}
+}
+
 var trifecta = []string{"private_data_reach", "untrusted_content", "egress_path"}
 
 // Evaluate is pure and fail-closed.
@@ -153,6 +183,15 @@ func (e *Engine) Evaluate(req Request) Decision {
 	if !ok {
 		return Decision{Decision: "hold", Rule: "no-match", Reason: "no policy rule for class — fail closed"}
 	}
+	// Approved-hold grant: a live, agent+class-scoped override softens
+	// hold→allow. It NEVER overrides block, revocation, or the halt.
+	if d == "hold" {
+		for _, g := range p.Grants {
+			if g.AgentID == req.AgentID && g.ToolClass == req.ToolClass && time.Now().Before(g.ExpiresAt) {
+				return Decision{Decision: "allow", Rule: "grant:" + req.ToolClass, Reason: "approved hold grant (time-boxed)"}
+			}
+		}
+	}
 	return e.modeDecision(p, d, "class:"+req.ToolClass)
 }
 
@@ -194,6 +233,9 @@ func (e *Engine) Serve(token string, port int) (string, func(), error) {
 			// Malformed request: fail closed.
 			writeJSON(w, Decision{Decision: "hold", Rule: "bad-request"})
 			return
+		}
+		if req.ToolClass == "" && req.ToolName != "" {
+			req.ToolClass = ClassifyByName(req.ToolName)
 		}
 		writeJSON(w, e.Evaluate(req))
 	})
