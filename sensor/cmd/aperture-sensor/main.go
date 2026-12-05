@@ -25,6 +25,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/push"
 	"github.com/aperture-security/aperture/sensor/scan"
 	"github.com/aperture-security/aperture/sensor/sources"
+	"github.com/aperture-security/aperture/sensor/sources/aider"
 	"github.com/aperture-security/aperture/sensor/sources/claudecode"
 	"github.com/aperture-security/aperture/sensor/sources/codex"
 	"github.com/aperture-security/aperture/sensor/sources/copilotcli"
@@ -32,6 +33,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/geminicli"
 	"github.com/aperture-security/aperture/sensor/sources/goose"
 	"github.com/aperture-security/aperture/sensor/sources/opencode"
+	"github.com/aperture-security/aperture/sensor/sources/warp"
 	"github.com/aperture-security/aperture/sensor/state"
 )
 
@@ -117,6 +119,8 @@ var adapters = []sources.Adapter{
 	geminicli.Adapter{},
 	copilotcli.Adapter{},
 	goose.Adapter{},
+	aider.Adapter{},
+	warp.Adapter{},
 }
 
 func stateDir() string {

@@ -170,6 +170,23 @@ var KnownPaths = []Bundle{
 		},
 	},
 
+	// ── Aider (opt-in analytics log) ─────────────────────────────────
+	{
+		Slug: "aider.analytics", Description: "Aider analytics JSONL (message_send events; opt-in)",
+		Kind: JSONLFile, Candidates: all("{home}/.aider/analytics.jsonl"),
+	},
+
+	// ── Warp terminal (agent mode) ───────────────────────────────────
+	{
+		Slug: "warp.sqlite", Description: "Warp terminal SQLite (agent_conversations)",
+		Kind: SQLiteDB, FullDiskAccess: true,
+		Candidates: map[OS][]string{
+			Darwin: {"{appsup}/dev.warp.Warp-Stable/warp.sqlite"},
+			Linux:  {"{appsup}/warp/warp.sqlite"},
+			Win32:  {"{localappdata}/warp/warp.sqlite"},
+		},
+	},
+
 	// ── Credential homes (token-scan surface, metadata only) ─────────
 	{
 		Slug: "credentials.aws", Description: "AWS shared credentials file (existence + permissions only)",
