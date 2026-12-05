@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes are documented here. Releases are cut automatically
+every 5 commits to `main` (see `docs/RELEASES.md`); this file summarizes
+each released version.
+
+## v0.5.0
+
+First **signed** release (ML-DSA-87 root signature over SHA256SUMS).
+
+- Release signing: `verify-release` command, committed root public key,
+  CI signing via vault-held seed
+- Enforcement linkage: opt-in Claude Code hook installer (fail-closed);
+  approved holds create time-boxed, agent+class-scoped grants that flow
+  to sensors (never override block/revocation/halt)
+- Retention job (audit-logged prunes); export registry grows to 10
+  datasets (holds, access reviews, posture); doctor verifies remote
+  auth end-to-end
+- ChatGPT Desktop adapter (12 sources); full OIDC browser flow with
+  single-use state+nonce and fragment token handoff
+- Claude Desktop Code-tab/Cowork shells; Aider, Warp, Zed adapters
+- Nightly security-audit workflow (npm audit + govulncheck + PQC audit)
+- React dashboard (token-gated SPA at /app)
+- Security fixes: zod v4 (memory-exhaustion advisory), esbuild override,
+  request body limits
+
+## v0.4.0
+
+- Governance: approval holds (TTL, audit-logged decisions), decoy
+  credentials (fingerprint-only), access reviews (frozen scope
+  snapshots), sealed transcript capture (ciphertext-only storage)
+- Enforcement: loopback decision endpoint, kill switch (mid-flight
+  revocation), MCP stdio proxy with sensitive-field result redaction,
+  server-side revocation sync
+- Credential-posture analytics (deterministic A–F machine grades)
+- Release cycle automation (every 5 commits)
+
+## v0.3.0
+
+- Agent identity graph + Agent 360; findings engine (trifecta,
+  injection-sequence, destructive calls, config/credential rules)
+- Observe-mode policy engine + projection reports
+- RBAC (viewer/analyst/admin), hashed user tokens, OIDC JIT, export
+  registry; Slack alerts with episode dedup
+- Copilot CLI + Goose adapters
+
+## v0.2.0
+
+- Sensor MVP: OpenCode adapter, discovery scanners (MCP, credentials,
+  inventory, hooks, skills), lossless sealed push, background collector
+  (launchd/systemd/Scheduled Task), fleet health
+- Top-5 adapters (Claude Code, Codex, Cursor, OpenCode, Gemini CLI)
+- Postgres persistence with dedup-by-design upserts, append-only
+  migrations
+
+## v0.1.0
+
+- Foundations: Go sensor + strict-TS server scaffold, PQC-only crypto
+  (ML-KEM-1024 + AES-256-GCM seal, ML-DSA signatures), cross-language
+  contract fixtures + vectors, CI gates
