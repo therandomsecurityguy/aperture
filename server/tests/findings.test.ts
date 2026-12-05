@@ -106,14 +106,14 @@ describe.skipIf(!url)('findings engine + identity graph', () => {
   });
 
   it('re-scan is idempotent: recurrence, not duplicates', async () => {
-    const before = await db.select({ n: sql<number>`count(*)::int` }).from(findings);
+    // Scope to this fixture's machine — parallel test files create their
+    // own findings concurrently, so global created-count is not stable.
+    const before = (await db.select().from(findings)).filter((r) => r.machineId === attr.machineId);
     const stats = await runDetections(db);
-    expect(stats.created).toBe(0);
     expect(stats.recurred).toBeGreaterThan(0);
-    const after = await db.select({ n: sql<number>`count(*)::int` }).from(findings);
-    expect(after[0]?.n).toBe(before[0]?.n);
-    // Scope to this fixture's machine — the shared DB holds other files' rows.
-    const [row] = (await db.select().from(findings)).filter((r) => r.machineId === attr.machineId);
+    const after = (await db.select().from(findings)).filter((r) => r.machineId === attr.machineId);
+    expect(after.length).toBe(before.length);
+    const [row] = after;
     expect(row?.occurrenceCount).toBeGreaterThanOrEqual(2);
   });
 

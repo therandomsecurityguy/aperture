@@ -24,6 +24,7 @@ import { dashboardRoutes } from './dashboard/dashboard.js';
 import { resolvePrincipal } from './auth/auth.js';
 import type { Principal } from './auth/auth.js';
 import { authRoutes } from './auth/api.js';
+import { oidcRoutes, oidcConfigFromEnv } from './auth/oidc.js';
 import { exportRoutes } from './api/export.js';
 import { slackSink, alertNewFindings, deliverAlert, resetAlertEpisode } from './alerts/alerts.js';
 import type { AlertSink } from './alerts/alerts.js';
@@ -179,6 +180,11 @@ async function main(): Promise<void> {
     };
     app.route('/', findingsRoutes({ db: pgDb, tokens: new Set(tokens) }));
     app.route('/', authRoutes({ db: pgDb, authenticate }));
+    const oidcCfg = oidcConfigFromEnv();
+    if (oidcCfg) {
+      app.route('/', oidcRoutes(pgDb, oidcCfg));
+      console.log('OIDC sign-in enabled: /auth/oidc/login (issuer: ' + oidcCfg.issuer + ')');
+    }
     app.route('/', exportRoutes({ db: pgDb, authenticate }));
     app.route('/', governanceRoutes({ db: pgDb, authenticate, sink }));
     app.route('/', enforceRoutes({ db: pgDb, authenticate }));

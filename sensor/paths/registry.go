@@ -51,6 +51,16 @@ var KnownPaths = []Bundle{
 		Kind: ConfigDir, Candidates: all("{home}/.claude/todos"),
 	},
 
+	// ── ChatGPT desktop ──────────────────────────────────────────────
+	{
+		Slug: "chatgpt-desktop.conversations", Description: "ChatGPT desktop per-conversation stores (metadata + activity)",
+		Kind: ConfigDir, FullDiskAccess: true,
+		Candidates: map[OS][]string{
+			Darwin: {"{appsup}/com.openai.chat", "{appsup}/OpenAI/Atlas"},
+			Win32:  {"{appdata}/OpenAI/ChatGPT"},
+		},
+	},
+
 	// ── Claude Desktop ───────────────────────────────────────────────
 	{
 		Slug: "claude-desktop.sessions", Description: "Claude desktop Code-tab session metadata",
