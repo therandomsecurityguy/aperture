@@ -14,7 +14,6 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { revocations, policyGrants } from '../db/schema6.js';
-import { holds } from '../db/schema5.js';
 import { auditLog } from '../db/schema2.js';
 import { requireRole } from '../auth/auth.js';
 import type { Principal } from '../auth/auth.js';
