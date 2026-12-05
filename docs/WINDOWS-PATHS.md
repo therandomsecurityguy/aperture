@@ -26,12 +26,27 @@ Windows coverage is the newest surface; status of each Windows candidate:
 | Codex config.toml | `%USERPROFILE%\.codex\config.toml` | high |
 | Credential homes | `%USERPROFILE%\{.aws,.ssh,.npmrc}` | high |
 
-## Verification plan (Phase 1)
+## Verification — no VM required
 
-1. Spin up a Windows 11 VM; install Claude Code, Codex, Cursor, OpenCode,
-   Gemini CLI, Copilot CLI.
-2. Run `aperture-sensor paths --json`; diff discovered vs registry.
-3. For each miss, locate the real store (Process Monitor / app docs) and
-   update the registry + this table.
-4. Anything unverifiable stays in the registry but is reported as
-   `coverage: unverified` in checkin telemetry — never silently assumed.
+The `.github/workflows/windows-probe.yml` workflow uses a hosted
+`windows-latest` runner as the probe machine:
+
+1. Installs the npm-distributed agent CLIs (Claude Code, Codex, Gemini
+   CLI, OpenCode, Copilot CLI) — best-effort, failures reported.
+2. Runs them headlessly (`--version`/`--help`) to initialize config dirs
+   without auth; snapshots the home/AppData dot-directories.
+3. Builds the sensor, runs `paths --json` + `paths --all --json` +
+   `doctor`, and diffs discovered bundles against the registry's win32
+   candidates.
+4. Uploads `probe-report.json` as an artifact; gaps are warnings, never
+   build failures (an app may be auth-gated or simply not installed).
+
+Run it on demand: `gh workflow run windows-probe.yml`, then
+`gh run download <id> -n windows-path-probe`. It also runs weekly
+(Sunday 08:00 UTC). Update the tables above from the report; anything
+the probe confirms moves from "new candidates" to "verified".
+
+GUI-only apps (Cursor IDE, Claude Desktop, ChatGPT Desktop, Warp, Zed)
+cannot be probed this way — their Windows paths stay marked unverified
+until observed on a real install. The registry probes multiple
+candidates for exactly this reason.
