@@ -53,6 +53,24 @@ var KnownPaths = []Bundle{
 
 	// ── Claude Desktop ───────────────────────────────────────────────
 	{
+		Slug: "claude-desktop.sessions", Description: "Claude desktop Code-tab session metadata",
+		Kind: ConfigDir, FullDiskAccess: true,
+		Candidates: map[OS][]string{
+			Darwin: {"{appsup}/Claude/claude-code-sessions"},
+			Linux:  {"{appsup}/Claude/claude-code-sessions"},
+			Win32:  {"{appdata}/Claude/claude-code-sessions"},
+		},
+	},
+	{
+		Slug: "claude-cowork.sessions", Description: "Claude Cowork VM session store",
+		Kind: ConfigDir, FullDiskAccess: true,
+		Candidates: map[OS][]string{
+			Darwin: {"{appsup}/Claude/local-agent-mode-sessions"},
+			Linux:  {"{appsup}/Claude/local-agent-mode-sessions"},
+			Win32:  {"{appdata}/Claude/local-agent-mode-sessions"},
+		},
+	},
+	{
 		Slug: "claude-desktop.config", Description: "Claude desktop MCP servers config",
 		Kind: JSONFile,
 		Candidates: map[OS][]string{

@@ -9,9 +9,9 @@ sensor/    Go module (go 1.27) — endpoint sensor
   crypto/    PQC seal/sign (stdlib crypto/mlkem + crypto/mldsa)
   paths/     Source path registry (macOS / Linux / Windows)
   redact/    Secret catalog + redaction — raw secrets NEVER ship
-  sources/   Adapter contract + classification; 10 adapters:
+  sources/   Adapter contract + classification; 11 adapters:
              claudecode/ codex/ cursor/ opencode/ geminicli/
-             copilotcli/ goose/ aider/ warp/ zed/
+             copilotcli/ goose/ aider/ warp/ zed/ claudedesktop/
   scan/      MCP / credential / inventory / hooks / skills scanners
   collector/ Schedule install + self-heal (launchd/systemd/schtasks)
   state/     SQLite cursors + outbox (advance only on server ack)
