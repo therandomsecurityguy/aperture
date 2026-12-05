@@ -76,6 +76,29 @@ jobs:
               Select-Object -ExpandProperty Name | Out-Host
           }
 
+      - name: Deep-snapshot app data dirs (recursive, bounded)
+        shell: pwsh
+        run: |
+          # The top-level snapshot shows which dotdirs exist; this shows
+          # the FILES inside them so the report distinguishes 'dir exists
+          # but empty (auth-gated)' from 'path drift'.
+          $roots = @(
+            "$env:USERPROFILE\.claude", "$env:USERPROFILE\.codex",
+            "$env:USERPROFILE\.gemini", "$env:USERPROFILE\.copilot",
+            "$env:USERPROFILE\.local", "$env:USERPROFILE\.config",
+            "$env:USERPROFILE\.cache", "$env:LOCALAPPDATA\copilot"
+          )
+          $tree = @()
+          foreach ($r in $roots) {
+            if (Test-Path $r) {
+              Get-ChildItem -Recurse -Force $r -ErrorAction SilentlyContinue |
+                Select-Object -First 200 |
+                ForEach-Object { $tree += $_.FullName }
+            }
+          }
+          $tree | Out-Host
+          $tree | ConvertTo-Json | Set-Content probe-tree.json
+
       - name: Build sensor + run discovery
         shell: pwsh
         working-directory: sensor
@@ -118,3 +141,4 @@ jobs:
           path: |
             probe-report.json
             probe-found.json
+            probe-tree.json
