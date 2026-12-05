@@ -20,6 +20,7 @@ type PolicyBundle struct {
 	TrifectaEscalate bool              `json:"trifectaEscalation"`
 	RevokedAgents    []string          `json:"revokedAgents"`
 	GlobalHalt       bool              `json:"globalHalt"`
+	Grants           []Grant           `json:"grants"`
 	TTLSeconds       int               `json:"ttlSeconds"`
 }
 
@@ -61,6 +62,7 @@ func FetchPolicy(e *Engine, serverURL, token, machineID string) error {
 		TrifectaEscalate: b.TrifectaEscalate,
 		RevokedAgents:    b.RevokedAgents,
 		GlobalHalt:       b.GlobalHalt,
+		Grants:           b.Grants,
 		TTL:              ttl,
 	})
 	return nil

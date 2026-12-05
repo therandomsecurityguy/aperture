@@ -13,7 +13,8 @@ import { Hono } from 'hono';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { revocations } from '../db/schema6.js';
+import { revocations, policyGrants } from '../db/schema6.js';
+import { holds } from '../db/schema5.js';
 import { auditLog } from '../db/schema2.js';
 import { requireRole } from '../auth/auth.js';
 import type { Principal } from '../auth/auth.js';
@@ -41,12 +42,19 @@ export function enforceRoutes(opts: EnforceApiOptions): Hono {
     for (const r of DEFAULT_POLICY.rules) {
       if (r.toolClass !== '*') classDecisions[r.toolClass] = r.decision;
     }
+    // Approved-hold grants: time-boxed per-agent class overrides.
+    const grants = await db.select().from(policyGrants).where(eq(policyGrants.active, true)).limit(500);
+    const nowMs = Date.now();
+    const liveGrants = grants
+      .filter((g) => g.expiresAt.getTime() > nowMs)
+      .map((g) => ({ agentId: g.agentId, toolClass: g.toolClass, expiresAt: g.expiresAt.toISOString() }));
     return c.json({
       mode: 'enforce',
       classDecisions,
       trifectaEscalation: DEFAULT_POLICY.trifectaEscalation,
       revokedAgents: relevant.filter((r) => r.agentId !== '*').map((r) => r.agentId),
       globalHalt: relevant.some((r) => r.agentId === '*'),
+      grants: liveGrants,
       ttlSeconds: 60, // short cadence: revocation stops the NEXT call
     });
   });
