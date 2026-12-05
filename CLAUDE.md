@@ -9,9 +9,9 @@ sensor/    Go module (go 1.27) — endpoint sensor
   crypto/    PQC seal/sign (stdlib crypto/mlkem + crypto/mldsa)
   paths/     Source path registry (macOS / Linux / Windows)
   redact/    Secret catalog + redaction — raw secrets NEVER ship
-  sources/   Adapter contract + classification; 9 adapters:
+  sources/   Adapter contract + classification; 10 adapters:
              claudecode/ codex/ cursor/ opencode/ geminicli/
-             copilotcli/ goose/ aider/ warp/
+             copilotcli/ goose/ aider/ warp/ zed/
   scan/      MCP / credential / inventory / hooks / skills scanners
   collector/ Schedule install + self-heal (launchd/systemd/schtasks)
   state/     SQLite cursors + outbox (advance only on server ack)
@@ -129,8 +129,10 @@ scripts/   audit-crypto.mjs (PQC-only CI gate), interop.mjs
 - **DB tests need a disposable Postgres** (`APERTURE_TEST_DB_URL`); they
   skip without it. Never point them at a real database. CI runs them
   against a service container.
-- **modernc.org/sqlite is the ONLY sanctioned third-party sensor dep**
-  (pure Go, keeps static cross-compilation). Adapters open source DBs
+- **Sanctioned third-party sensor deps:** modernc.org/sqlite (pure-Go
+  SQLite) and github.com/klauspost/compress (zstd for Zed threads).
+  Both keep static cross-compilation; new deps need justification.
+  Adapters open source DBs
   with `mode=ro` — the sensor never writes to agent data.
 - **Adapter correctness traps (tested, don't regress):** Claude Code
   turns key on `requestId` (streaming re-emissions must collapse, tool

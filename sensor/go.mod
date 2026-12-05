@@ -2,7 +2,10 @@ module github.com/aperture-security/aperture/sensor
 
 go 1.27
 
-require modernc.org/sqlite v1.64.0
+require (
+	github.com/klauspost/compress v1.20.5
+	modernc.org/sqlite v1.64.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect

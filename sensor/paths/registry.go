@@ -170,6 +170,17 @@ var KnownPaths = []Bundle{
 		},
 	},
 
+	// ── Zed (agent panel threads) ────────────────────────────────────
+	{
+		Slug: "zed.threads", Description: "Zed agent-panel threads SQLite (zstd-compressed thread JSON)",
+		Kind: SQLiteDB,
+		Candidates: map[OS][]string{
+			Darwin: {"{appsup}/Zed/threads/threads.db"},
+			Linux:  {"{home}/.local/share/zed/threads/threads.db"},
+			Win32:  {"{localappdata}/Zed/threads/threads.db"},
+		},
+	},
+
 	// ── Aider (opt-in analytics log) ─────────────────────────────────
 	{
 		Slug: "aider.analytics", Description: "Aider analytics JSONL (message_send events; opt-in)",

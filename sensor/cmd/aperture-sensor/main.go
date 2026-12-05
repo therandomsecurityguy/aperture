@@ -34,6 +34,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/goose"
 	"github.com/aperture-security/aperture/sensor/sources/opencode"
 	"github.com/aperture-security/aperture/sensor/sources/warp"
+	"github.com/aperture-security/aperture/sensor/sources/zed"
 	"github.com/aperture-security/aperture/sensor/state"
 )
 
@@ -121,6 +122,7 @@ var adapters = []sources.Adapter{
 	goose.Adapter{},
 	aider.Adapter{},
 	warp.Adapter{},
+	zed.Adapter{},
 }
 
 func stateDir() string {
