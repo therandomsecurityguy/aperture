@@ -113,6 +113,25 @@ jobs:
         env:
           APERTURE_TEST_DB_URL: postgres://aperture:aperture@127.0.0.1:5432/aperture_test
 
+  web:
+    name: Web dashboard (React)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
   contract-interop:
     name: Cross-language contract + PQC interop
     runs-on: ubuntu-latest

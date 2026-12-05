@@ -75,6 +75,7 @@ server/          TypeScript (ESM, strict) — central server
   src/api/       Sealed ingest endpoint (dedup, fail-closed)
   src/cli/       aperture-server CLI (capture keygen, …)
 contract/        Cross-language fixtures: events/*.json + pqc-vectors.json
+web/             React dashboard (Vite) — token-gated, served at /app
 scripts/         audit-crypto.mjs, interop.mjs
 docs/            PLAN.md, HOUSE-RULES.md, WINDOWS-PATHS.md
 ```
@@ -94,6 +95,18 @@ node scripts/interop.mjs
 # Crypto audit (also runs in CI)
 node scripts/audit-crypto.mjs
 ```
+
+## React dashboard
+
+```bash
+cd web && npm install && npm run build   # server serves it at /app
+# or live development (proxies /api to :8788):
+npm run dev
+```
+
+Token-gated sign-in (sensor token or user token); pages: overview,
+findings (with lifecycle actions), agents + Agent 360, machines,
+posture, policy projection, approval holds (approve/deny inline).
 
 ## House rules
 

@@ -7,6 +7,7 @@
  *   APERTURE_PORT                 default 8788
  */
 import { serve } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { desc, sql } from 'drizzle-orm';
@@ -239,6 +240,10 @@ async function main(): Promise<void> {
   if (!seedB64) {
     console.warn('APERTURE_INGEST_PRIVATE_SEED not set — ingest will fail closed (503)');
   }
+  // React dashboard (web/dist) served at /app when built; the
+  // server-rendered views remain at / as the zero-build fallback.
+  app.use('/app/*', serveStatic({ root: '../web/dist', rewriteRequestPath: (p) => p.replace(/^\/app/, '') }));
+  app.get('/app', serveStatic({ path: '../web/dist/index.html' }));
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`aperture-server listening on :${info.port}`);
   });
