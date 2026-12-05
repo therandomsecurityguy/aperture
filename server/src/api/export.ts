@@ -17,6 +17,8 @@ import type { Db } from '../db/client.js';
 import { sessions, actionEvents, credentialFindings, machineTools } from '../db/schema.js';
 import { findings, agents } from '../db/schema2.js';
 import { policyDecisions } from '../db/schema3.js';
+import { holds, accessReviews } from '../db/schema5.js';
+import { machinePosture } from '../analytics/posture.js';
 import type { Principal } from '../auth/auth.js';
 import { scopedEmail } from '../auth/auth.js';
 
@@ -95,6 +97,43 @@ export const DATASETS: Record<string, Dataset> = {
     columns: cols(['id', 'eventId', 'agentId', 'machineId', 'toolName', 'toolClass', 'mode', 'decision', 'rule', 'ts']),
     fetch: async (db, _email, limit) =>
       (await db.select().from(policyDecisions).limit(limit)) as unknown as Record<string, unknown>[],
+  },
+  holds: {
+    description: 'Approval holds with decisions',
+    emailColumn: 'ownerEmail',
+    columns: cols(['id', 'sourceKind', 'sourceId', 'machineId', 'agentId', 'ownerEmail', 'title', 'status', 'decidedBy', 'decidedAt', 'expiresAt', 'createdAt']),
+    fetch: async (db, email, limit) => {
+      const q = db.select().from(holds).$dynamic();
+      const rows = email ? await q.where(eq(holds.ownerEmail, email)).limit(limit) : await q.limit(limit);
+      return rows as unknown as Record<string, unknown>[];
+    },
+  },
+  access_reviews: {
+    description: 'Access reviews with frozen scope snapshots and attestations',
+    emailColumn: 'ownerEmail',
+    columns: cols(['id', 'agentId', 'ownerEmail', 'periodStart', 'periodEnd', 'scopeSnapshot', 'status', 'attestedBy', 'attestedAt']),
+    fetch: async (db, email, limit) => {
+      const q = db.select().from(accessReviews).$dynamic();
+      const rows = email ? await q.where(eq(accessReviews.ownerEmail, email)).limit(limit) : await q.limit(limit);
+      return rows as unknown as Record<string, unknown>[];
+    },
+  },
+  posture: {
+    description: 'Machine credential-posture grades (derived)',
+    columns: [
+      { name: 'machineId', get: (r) => r['machineId'] },
+      { name: 'credentials', get: (r) => r['credentials'] },
+      { name: 'worldReadable', get: (r) => r['worldReadable'] },
+      { name: 'agedOver30d', get: (r) => r['agedOver30d'] },
+      { name: 'inlineMcpSecrets', get: (r) => r['inlineMcpSecrets'] },
+      { name: 'remoteScriptHooks', get: (r) => r['remoteScriptHooks'] },
+      { name: 'score', get: (r) => r['score'] },
+      { name: 'grade', get: (r) => r['grade'] },
+    ],
+    fetch: async (db, _email, limit) => {
+      const rows = await machinePosture(db);
+      return rows.slice(0, limit) as unknown as Record<string, unknown>[];
+    },
   },
 };
 
