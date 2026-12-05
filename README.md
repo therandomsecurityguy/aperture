@@ -1,116 +1,125 @@
 # Aperture
 
-> Agentic security observability — a lightweight cross-platform sensor
-> (macOS / Linux / Windows) and central server that answer: **what agents
-> are running, what can they reach, what did they do, and was any of it risky?**
+[![Aperture — see what your agents are doing](docs/images/aperture-lockup.svg)](docs/images/aperture-lockup.svg)
 
-Aperture combines a proven telemetry-collection architecture (typed source adapters,
-dedup-by-design ingest, lossless collector push, fingerprinted findings) with
-the security use-case surface of AI-native identity security
-(shadow-AI discovery, NHI inventory, lethal-trifecta risk scoring,
-observe-then-enforce runtime governance).
+[![CI](https://github.com/therandomsecurityguy/aperture/actions/workflows/ci.yml/badge.svg)](https://github.com/therandomsecurityguy/aperture/actions/workflows/ci.yml)
+[![BSD 3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8.svg?logo=go&logoColor=white)](https://go.dev)
+[![Node.js 22](https://img.shields.io/badge/Node.js-22-339933.svg)](https://nodejs.org)
+[![PQC-only](https://img.shields.io/badge/crypto-PQC--only-b5432a.svg)](docs/HOUSE-RULES.md)
 
-**All Aperture-controlled cryptography is post-quantum only** — ML-KEM-1024
-sealing, ML-DSA signatures, AES-256-GCM. No RSA/ECDH/X25519 anywhere in our
-code paths; CI enforces this.
+**See what your agents are doing.**
+
+Aperture is agentic security observability: a lightweight cross-platform
+sensor (macOS / Linux / Windows, ~10 MB static binary) and a central
+server that answer the questions security teams actually ask about AI
+agents on their fleet:
+
+1. **What agents are running, where, and as whom?** — inventory + attribution
+2. **What can each agent reach?** — tools, MCP servers, credentials, blast radius
+3. **What did each agent actually do?** — action-grain audit trail
+4. **Was any of it risky?** — lethal-trifecta scoring, exfiltration signals, findings
+5. **Can we stop it?** — observe → enforce: holds, blocks, mid-flight kill switch
+
+What makes it different:
+
+- **Post-quantum only, end to end.** ML-KEM-1024 sealing, ML-DSA-65/87
+  signatures, AES-256-GCM. No RSA/ECDH/X25519 anywhere in controlled code
+  paths — a CI audit fails the build on classical asymmetric primitives.
+  Releases carry an ML-DSA-87 root signature you can verify offline.
+- **Observe before enforcing.** The policy engine first records the
+  decisions it *would* make and publishes projection reports; enforcement
+  (allow / hold / block / redact) is opt-in, class-by-class, fail-closed.
+- **Privacy invariants, CI-tested.** Raw secrets never leave the device
+  (on-device redaction); prompt text never lands in the database;
+  transcripts are opt-in and sealed ciphertext-only; findings are leads
+  for a human, never automated conclusions about people.
+- **Dedup by design.** Deterministic ids everywhere; re-pushes merge,
+  never double-count; findings recur on one row instead of flooding.
+- **Decisions live in the system of record.** Holds, approvals, access
+  reviews, revocations, and every retrieval are audit-logged — a chat
+  thread is not evidence.
 
 ## Status
 
-Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
+**v0.5.x** — all four plan phases shipped (see `docs/PLAN.md` and
+`docs/RELEASES.md`). Releases are cut automatically every 5 commits to
+main, with signed checksums and six prebuilt sensor binaries.
 
-| Component | What exists |
+| Component | What ships |
 |---|---|
-| `sensor/` (Go) | PQC crypto; cross-OS path registry; **12 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Copilot CLI, Goose, Aider, Warp, Zed, Claude Desktop/Cowork, ChatGPT Desktop); discovery scanners; on-device redaction; cursors/outbox; lossless sealed push; background collector; sealed capture upload; opt-in enforcement (decision endpoint + kill switch + MCP proxy with result redaction); decoy planting/watch |
-| `server/` (TypeScript) | Zod event schema v1; PQC crypto; sealed ingest; collector health; Postgres persistence; identity graph + Agent 360; findings engine; observe-mode policy + projections; dashboard (overview/findings/agents/machines/policy/**posture/governance**); RBAC + exports; Slack alerts; governance (holds, decoys, reviews); sealed capture; enforcement control plane; **credential-posture analytics** (age/exposure/recurrence, deterministic machine grades) |
-| `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
-| `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
+| `sensor/` (Go) | 12 source adapters (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Copilot CLI, Goose, Aider, Warp, Zed, Claude Desktop/Cowork, ChatGPT Desktop); MCP/credential/hook/skill/inventory discovery; on-device redaction; lossless sealed push; self-healing background collector (launchd/systemd/Scheduled Task); sealed capture; opt-in enforcement (decision endpoint, kill switch, MCP proxy with result redaction, hook installer); decoy planting/watch; release verification |
+| `server/` (TypeScript) | Sealed ingest (dedup, fail-closed); Postgres persistence + append-only migrations; identity graph + Agent 360; findings engine; observe-mode policy + projections; enforcement control plane (revocations, grants); governance (holds, decoys, access reviews); credential-posture grades; RBAC + OIDC; export registry (10 datasets); Slack alerts; retention; React dashboard |
+| `web/` (React) | Token-gated SPA at `/app`: overview, findings, agents, machines, posture, policy, holds |
+| `contract/` | Shared event fixtures + cross-language PQC vectors, tested by both pipelines |
 
-### Try it
+## Quick start
+
+Download a sensor binary from the [latest release](https://github.com/therandomsecurityguy/aperture/releases/latest), then:
 
 ```bash
-# Scan this machine (read-only; nothing leaves the box)
-cd sensor && go run ./cmd/aperture-sensor scan
+# Verify the release (ML-DSA-87 root signature)
+aperture-sensor verify-release SHA256SUMS.txt SHA256SUMS.txt.sig
+shasum -a 256 -c SHA256SUMS.txt
 
-# Preview a push
-go run ./cmd/aperture-sensor push --dry-run
+# Scan this machine — read-only, nothing leaves the box
+./aperture-sensor scan
+./aperture-sensor push --dry-run     # preview what would ship
+./aperture-sensor doctor             # sources, state, remote auth, collector
+```
 
-# End-to-end with Postgres persistence:
+### Run the server
+
+```bash
 docker compose up -d postgres
-cd server
+cd sensor && go run ./cmd/aperture-sensor capture keygen   # vault the private seed!
+cd ../server && npm install
 APERTURE_DB_URL=postgres://aperture:aperture@127.0.0.1:5435/aperture \
-APERTURE_INGEST_PRIVATE_SEED=<seed> APERTURE_TOKENS=<token> npx tsx src/serve.ts
-# (keygen: cd sensor && go run ./cmd/aperture-sensor capture keygen — vault the seed)
-# then, with APERTURE_SERVER_URL / APERTURE_TOKEN / APERTURE_INGEST_PUBLIC_KEY set:
-cd ../sensor && go run ./cmd/aperture-sensor push
-# query: /api/v1/stats /api/v1/sessions /api/v1/actions?class=dangerous /api/v1/machines/db
+APERTURE_INGEST_PRIVATE_SEED=<seed> APERTURE_TOKENS=<token> \
+APERTURE_CAPTURE_PUBLIC_KEY=<public> npm run serve
 ```
 
-## Layout
+Then point a sensor at it (`APERTURE_SERVER_URL`, `APERTURE_TOKEN`,
+`APERTURE_INGEST_PUBLIC_KEY`) and `push`. Open `http://127.0.0.1:8788/app`
+for the dashboard. Optional: `APERTURE_SLACK_WEBHOOK_URL` (alerts),
+`APERTURE_OIDC_*` (federated sign-in), `APERTURE_CAPTURE_PRIVATE_SEED`
+(vault-only, enables sealed-transcript retrieval).
 
-```
-sensor/          Go module — the endpoint sensor (single static binary target)
-  crypto/        ML-KEM-1024 + AES-256-GCM sealing, ML-DSA-65/87 signatures
-  paths/         On-device source path registry (macOS / Linux / Windows)
-  redact/        Secret catalog + on-device redaction (raw secrets never ship)
-  sources/       Adapter contract, classification, ids/attribution
-    claudecode/  Claude Code JSONL (requestId dedup, Bedrock detection)
-    codex/       Codex rollouts (function_call buffering, legacy fallback)
-    cursor/      Cursor state.vscdb composer metadata (bounded range scan)
-    opencode/    OpenCode SQLite adapter (sessions + tool events)
-    geminicli/   Gemini CLI chats (token backfill, cache split)
-  scan/          Discovery scanners: MCP configs, credential homes, inventory, hooks, skills
-  collector/     Background schedule install/self-heal (launchd/systemd/schtasks)
-  state/         SQLite cursors + push outbox (ack-gated watermarks)
-  push/          Lossless sealed push client (ML-KEM app-layer seal mandatory)
-  capture/       Opt-in sealed transcript upload (fail-closed without key)
-  enforce/       Loopback decision point: class policy, trifecta, kill
-                 switch, stale-cache fail-closed, hook response shapes
-  mcpproxy/      MCP stdio enforcement shim (tools/call gating, scoping,
-                 sensitive-field result redaction)
-  decoy/         Canary planting + read/removal watch (fingerprint only)
-  contract/      Fixture loader/validator mirroring server Zod schema
-server/          TypeScript (ESM, strict) — central server
-  src/schema/    Zod event schema v1 (single source of truth for API shapes)
-  src/crypto/    PQC seal/open + keygen (ML-KEM-1024, AES-256-GCM)
-  src/api/       Sealed ingest endpoint (dedup, fail-closed)
-  src/cli/       aperture-server CLI (capture keygen, …)
-contract/        Cross-language fixtures: events/*.json + pqc-vectors.json
-web/             React dashboard (Vite) — token-gated, served at /app
-scripts/         audit-crypto.mjs, interop.mjs
-docs/            PLAN.md, HOUSE-RULES.md, WINDOWS-PATHS.md
-```
-
-## Quick start (development)
+### Enforcement (opt-in)
 
 ```bash
-# Sensor (Go >= 1.26)
-cd sensor && go test ./... && go run ./cmd/aperture-sensor paths --json
-
-# Server (Node >= 22)
-cd server && npm install && npm test && npm run typecheck
-
-# Cross-language contract + PQC interop
-node scripts/interop.mjs
-
-# Crypto audit (also runs in CI)
-node scripts/audit-crypto.mjs
+./aperture-sensor enforce --port 8790        # loopback decision endpoint
+./aperture-sensor hooks install              # wire Claude Code PreToolUse (writes agent config; says so)
+./aperture-sensor mcp-proxy -- <mcp-server>  # gate tools/call before forwarding
 ```
 
-## React dashboard
+Server-side: `POST /api/v1/enforce/revoke` stops an agent's next call
+mid-flight; approving a hold grants a time-boxed, scoped exception.
+
+## Development
 
 ```bash
-cd web && npm install && npm run build   # server serves it at /app
-# or live development (proxies /api to :8788):
-npm run dev
+cd sensor && go test ./...                   # Go >= 1.27
+cd server && npm install && npm test         # Node >= 22 (DB tier needs APERTURE_TEST_DB_URL)
+cd web && npm install && npm run build
+node scripts/interop.mjs                     # cross-language PQC contract
+node scripts/audit-crypto.mjs                # PQC-only rule
 ```
 
-Token-gated sign-in (sensor token or user token); pages: overview,
-findings (with lifecycle actions), agents + Agent 360, machines,
-posture, policy projection, approval holds (approve/deny inline).
+House rules: strict TS, ESM-only, Zod schemas are the single source of
+truth (Go mirrors them via shared fixtures), migrations append-only,
+**PQC-only crypto** — see `docs/HOUSE-RULES.md`.
 
-## House rules
+## Documentation
 
-Strict TS (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`), ESM-only,
-Zod schemas are the single source of truth for API shapes, Go structs mirror
-them with shared contract fixtures tested in both pipelines. Migrations will
-be append-only. **PQC-only crypto** — see `docs/HOUSE-RULES.md`.
+- [`docs/PLAN.md`](docs/PLAN.md) — the full design plan and use-case matrix
+- [`docs/HOUSE-RULES.md`](docs/HOUSE-RULES.md) — engineering + crypto rules
+- [`docs/RELEASES.md`](docs/RELEASES.md) — release cadence, signing, verification
+- [`docs/CI-MINUTES.md`](docs/CI-MINUTES.md) — CI budget + self-hosted runners
+- [`docs/WINDOWS-PATHS.md`](docs/WINDOWS-PATHS.md) — Windows path verification status
+- [`SECURITY.md`](SECURITY.md) — vulnerability reporting
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute
+
+## License
+
+BSD 3-Clause — see [LICENSE](LICENSE).
