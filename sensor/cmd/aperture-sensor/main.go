@@ -26,6 +26,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/scan"
 	"github.com/aperture-security/aperture/sensor/sources"
 	"github.com/aperture-security/aperture/sensor/sources/aider"
+	"github.com/aperture-security/aperture/sensor/sources/chatgptdesktop"
 	"github.com/aperture-security/aperture/sensor/sources/claudecode"
 	"github.com/aperture-security/aperture/sensor/sources/claudedesktop"
 	"github.com/aperture-security/aperture/sensor/sources/codex"
@@ -125,6 +126,7 @@ var adapters = []sources.Adapter{
 	warp.Adapter{},
 	zed.Adapter{},
 	claudedesktop.Adapter{},
+	chatgptdesktop.Adapter{},
 }
 
 func stateDir() string {

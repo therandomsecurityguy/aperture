@@ -9,9 +9,10 @@ sensor/    Go module (go 1.27) — endpoint sensor
   crypto/    PQC seal/sign (stdlib crypto/mlkem + crypto/mldsa)
   paths/     Source path registry (macOS / Linux / Windows)
   redact/    Secret catalog + redaction — raw secrets NEVER ship
-  sources/   Adapter contract + classification; 11 adapters:
+  sources/   Adapter contract + classification; 12 adapters:
              claudecode/ codex/ cursor/ opencode/ geminicli/
              copilotcli/ goose/ aider/ warp/ zed/ claudedesktop/
+             chatgptdesktop/
   scan/      MCP / credential / inventory / hooks / skills scanners
   collector/ Schedule install + self-heal (launchd/systemd/schtasks)
   state/     SQLite cursors + outbox (advance only on server ack)
@@ -33,7 +34,9 @@ server/    TypeScript ESM (strict) — central server
   src/findings/ Detection engine (fingerprinted idempotent findings),
                identity graph + Agent 360, lifecycle API (audit-logged)
   src/policy/  Observe-mode policy engine + projection reports
-  src/auth/    Users/roles/hashed tokens, row-scoping, OIDC JIT, admin API
+  src/auth/    Users/roles/hashed tokens, row-scoping, OIDC JIT, admin API;
+               oidc.ts — full browser flow (state+nonce, back-channel
+               code exchange, claim verification, JIT + token handoff)
   src/api/export.ts  Export registry — declared columns are the allowlist
   src/alerts/  Slack delivery, audit-log dedup (once per episode)
   src/governance/ Holds (TTL + decisions), decoys (fingerprint-only),

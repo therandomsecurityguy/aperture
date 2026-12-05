@@ -47,6 +47,9 @@ function Login({ onOk }: { onOk: () => void }): ReactNode {
       />
       {err && <div className="error">{err}</div>}
       <button onClick={() => void submit()}>Sign in</button>
+      <p className="muted" style={{ marginTop: '1rem' }}>
+        or <a href="/auth/oidc/login">sign in with your identity provider</a> (when configured)
+      </p>
     </div>
   );
 }
@@ -272,8 +275,20 @@ const PAGES: { id: Page; label: string; el: () => ReactNode }[] = [
   { id: 'holds', label: 'holds', el: Holds },
 ];
 
+function readFragmentToken(): string {
+  // OIDC callback hands the token via URL fragment (never sent to
+  // servers/logs); store it and clean the URL.
+  const m = /[#&]token=([^&]+)/.exec(window.location.hash);
+  if (m?.[1]) {
+    setToken(decodeURIComponent(m[1]));
+    history.replaceState(null, '', window.location.pathname);
+    return m[1];
+  }
+  return '';
+}
+
 export function App(): ReactNode {
-  const [authed, setAuthed] = useState(Boolean(getToken()));
+  const [authed, setAuthed] = useState(Boolean(readFragmentToken() || getToken()));
   const [page, setPage] = useState<Page>('overview');
   if (!authed) return <Login onOk={() => setAuthed(true)} />;
   const current = PAGES.find((p) => p.id === page) ?? PAGES[0]!;
