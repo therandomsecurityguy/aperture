@@ -15,6 +15,7 @@ import { projectionReport, DEFAULT_POLICY } from '../policy/engine.js';
 import { classify } from '../api/collector.js';
 import { machinePosture, credentialPosture } from '../analytics/posture.js';
 import { holds, accessReviews } from '../db/schema5.js';
+import type { Principal } from '../auth/auth.js';
 
 function page(title: string, body: ReturnType<typeof html>): ReturnType<typeof html> {
   return html`<!doctype html>
@@ -39,8 +40,43 @@ ${body}
 </body></html>`;
 }
 
-export function dashboardRoutes(db: Db): Hono {
+export function dashboardRoutes(db: Db, authenticate?: (bearer: string) => Promise<Principal | null>): Hono {
   const app = new Hono();
+
+  // Dashboard auth gate: when an authenticator is provided (Postgres
+  // mode), every page requires a valid token via cookie or query param
+  // (the SPA links carry ?token=). Solo/memory mode stays open for
+  // localhost development. Scoped to page paths so mounted API routes
+  // are never intercepted.
+  if (authenticate) {
+    const auth = authenticate;
+    const gate = async (c: { req: { header: (n: string) => string | undefined; query: (n: string) => string | undefined }; html: (h: string, s?: number) => Response; header: (n: string, v: string) => void }, next: () => Promise<void>): Promise<Response | void> => {
+      const cookie = c.req.header('Cookie') ?? '';
+      const m = /aperture_token=([^;]+)/.exec(cookie);
+      const bearer = c.req.query('token') ?? (m?.[1] ? decodeURIComponent(m[1]) : '');
+      const p = bearer ? await auth(bearer) : null;
+      if (!p) {
+        return c.html(
+          '<!doctype html><meta charset="utf-8"><title>Aperture</title>' +
+          '<body style="font-family:monospace;background:#0d1117;color:#e6edf3;display:grid;place-items:center;height:100vh">' +
+          '<form method="get" style="background:#161b22;padding:2rem;border:1px solid #21262d">' +
+          '<h1>Aperture</h1><p>Enter an API token to view the dashboard.</p>' +
+          '<input name="token" type="password" style="width:100%;padding:.5rem;background:#0d1117;color:#e6edf3;border:1px solid #21262d">' +
+          '<p><button type="submit">Sign in</button></p></form></body>',
+          401,
+        );
+      }
+      // Persist the token as a cookie so subsequent navigation works.
+      if (c.req.query('token')) {
+        c.header('Set-Cookie', `aperture_token=${encodeURIComponent(bearer)}; Path=/; HttpOnly; SameSite=Strict`);
+      }
+      return next();
+    };
+    // Page paths only — never intercept mounted /api or /auth routes.
+    for (const p of ['/', '/findings', '/agents', '/agents/*', '/machines', '/policy', '/posture', '/governance']) {
+      app.use(p, gate as never);
+    }
+  }
 
   app.get('/', async (c) => {
     const [s] = await db.select({ n: sql<number>`count(*)::int` }).from(sessions);
