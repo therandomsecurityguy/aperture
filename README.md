@@ -20,7 +20,7 @@ Phase 1 in progress — sensor MVP. See the full plan in `docs/PLAN.md`.
 
 | Component | What exists |
 |---|---|
-| `sensor/` (Go) | PQC crypto; cross-OS path registry; **10 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Copilot CLI, Goose, Aider, Warp, Zed); discovery scanners; on-device redaction; cursors/outbox; lossless sealed push; background collector; sealed capture upload; opt-in enforcement (decision endpoint + kill switch + MCP proxy with result redaction); decoy planting/watch |
+| `sensor/` (Go) | PQC crypto; cross-OS path registry; **11 adapters** (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Copilot CLI, Goose, Aider, Warp, Zed, Claude Desktop/Cowork); discovery scanners; on-device redaction; cursors/outbox; lossless sealed push; background collector; sealed capture upload; opt-in enforcement (decision endpoint + kill switch + MCP proxy with result redaction); decoy planting/watch |
 | `server/` (TypeScript) | Zod event schema v1; PQC crypto; sealed ingest; collector health; Postgres persistence; identity graph + Agent 360; findings engine; observe-mode policy + projections; dashboard (overview/findings/agents/machines/policy/**posture/governance**); RBAC + exports; Slack alerts; governance (holds, decoys, reviews); sealed capture; enforcement control plane; **credential-posture analytics** (age/exposure/recurrence, deterministic machine grades) |
 | `contract/` | Shared event fixtures + PQC cross-language vectors, tested by BOTH pipelines |
 | `scripts/` | Crypto algorithm audit (fails CI on classical asymmetric primitives), cross-language interop check |
