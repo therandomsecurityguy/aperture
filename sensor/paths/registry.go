@@ -57,7 +57,10 @@ var KnownPaths = []Bundle{
 		Kind: ConfigDir, FullDiskAccess: true,
 		Candidates: map[OS][]string{
 			Darwin: {"{appsup}/com.openai.chat", "{appsup}/OpenAI/Atlas"},
-			Win32:  {"{appdata}/OpenAI/ChatGPT"},
+			// The Linux desktop build uses the same bundle-id directory
+			// under XDG config (unverified — Phase-1 spike item).
+			Linux: {"{appsup}/com.openai.chat"},
+			Win32: {"{appdata}/OpenAI/ChatGPT"},
 		},
 	},
 
