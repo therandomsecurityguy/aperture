@@ -79,11 +79,14 @@ export async function evaluateNewActions(db: Db, policy: PolicyConfig): Promise<
     .from(actionEvents)
     .orderBy(sql`${actionEvents.ts} DESC`)
     .limit(5000);
-  for (const a of rows) {
-    const d = evaluate(policy, a.toolClass, a.riskSignals ?? []);
-    const inserted = await db
-      .insert(policyDecisions)
-      .values({
+  if (rows.length === 0) return stats;
+  // Bulk insert (one round-trip) — per-row inserts time out on large
+  // shared databases; ON CONFLICT DO NOTHING keeps idempotence.
+  const inserted = await db
+    .insert(policyDecisions)
+    .values(rows.map((a) => {
+      const d = evaluate(policy, a.toolClass, a.riskSignals ?? []);
+      return {
         id: a.id,
         eventId: a.id,
         sessionId: a.sessionId,
@@ -96,12 +99,12 @@ export async function evaluateNewActions(db: Db, policy: PolicyConfig): Promise<
         rule: d.rule,
         riskSignals: a.riskSignals,
         ts: a.ts,
-      })
-      .onConflictDoNothing()
-      .returning({ id: policyDecisions.id });
-    if (inserted.length > 0) stats.evaluated++;
-    else stats.skipped++;
-  }
+      };
+    }))
+    .onConflictDoNothing()
+    .returning({ id: policyDecisions.id });
+  stats.evaluated = inserted.length;
+  stats.skipped = rows.length - inserted.length;
   return stats;
 }
 

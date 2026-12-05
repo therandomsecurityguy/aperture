@@ -35,6 +35,7 @@ import { captureRoutes } from './capture/api.js';
 import { captureConfigFromEnv } from './capture/sink.js';
 import { enforceRoutes } from './api/enforce.js';
 import { machinePosture, credentialPosture } from './analytics/posture.js';
+import { runRetention } from './jobs/retention.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -149,6 +150,25 @@ async function main(): Promise<void> {
       }
     };
     setInterval(() => { void sweep().catch(() => undefined); }, 15 * 60_000).unref();
+  }
+
+  // Retention: daily prune of aged actions/turns/decisions (audit-logged).
+  if (db) {
+    const retDb = db;
+    const ret = async (): Promise<void> => {
+      const stats = await runRetention(retDb);
+      if (stats.actionsPruned + stats.turnsPruned + stats.decisionsPruned > 0) {
+        console.log(`retention: pruned ${stats.actionsPruned} actions, ${stats.turnsPruned} turns, ${stats.decisionsPruned} decisions`);
+      }
+    };
+    setInterval(() => { void ret().catch(() => undefined); }, 24 * 3_600_000).unref();
+    app.post('/api/v1/retention/run', async (c) => {
+      const auth = c.req.header('Authorization') ?? '';
+      if (!tokens.includes(auth.startsWith('Bearer ') ? auth.slice(7) : '')) {
+        return c.json({ error: 'unauthorized' }, 401);
+      }
+      return c.json(await runRetention(retDb));
+    });
   }
 
   app.get('/api/v1/stats', async (c) => {

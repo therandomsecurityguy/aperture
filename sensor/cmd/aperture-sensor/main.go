@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/aperture-security/aperture/sensor/collector"
@@ -567,8 +568,56 @@ func cmdDoctor() error {
 		fmt.Println("remote: URL set but APERTURE_INGEST_PUBLIC_KEY missing — push would fail closed")
 	} else {
 		fmt.Println("remote: configured")
+		// Verify remote auth + health end-to-end (doctor depth).
+		if err := checkRemote(); err != nil {
+			fmt.Println("remote auth: FAIL —", err)
+		} else {
+			fmt.Println("remote auth: ok (healthz reachable, token accepted)")
+		}
+	}
+	if installed, detail, _ := collector.Status(); installed {
+		fmt.Println("collector: installed —", firstLine(detail))
+	} else {
+		fmt.Println("collector: not installed")
 	}
 	return nil
+}
+
+// checkRemote verifies the server is reachable AND the token is accepted
+// (healthz alone proves reachability; an authed endpoint proves the token).
+func checkRemote() error {
+	server := strings.TrimRight(os.Getenv("APERTURE_SERVER_URL"), "/")
+	token := os.Getenv("APERTURE_TOKEN")
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(server + "/healthz")
+	if err != nil {
+		return fmt.Errorf("healthz: %w", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("healthz: %d", resp.StatusCode)
+	}
+	req, _ := http.NewRequest(http.MethodGet, server+"/api/v1/stats", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp2, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("authed stats: %w", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode == 401 {
+		return fmt.Errorf("token rejected (401)")
+	}
+	if resp2.StatusCode >= 400 {
+		return fmt.Errorf("authed stats: %d", resp2.StatusCode)
+	}
+	return nil
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 func cmdPaths(args []string) error {
