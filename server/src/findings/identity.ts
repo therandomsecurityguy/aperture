@@ -16,94 +16,93 @@ function hashId(prefix: string, ...parts: string[]): string {
   return `${prefix}_${createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 32)}`;
 }
 
-async function upsertEdge(
-  db: Db,
-  kind: string,
-  fromId: string,
-  toId: string,
-  method: string,
-  confidence: 'high' | 'medium' | 'low',
-): Promise<void> {
-  await db
-    .insert(identityEdges)
-    .values({ id: hashId('edge', kind, fromId, toId), kind, fromId, toId, method, confidence })
-    .onConflictDoUpdate({ target: identityEdges.id, set: { lastSeenAt: sql`now()` } });
-}
-
-/** Rebuild agent rows + reach edges from current telemetry. Idempotent. */
+/** Rebuild agent rows + reach edges from current telemetry. Idempotent.
+ * Bulk operations: per-row round-trips time out on large shared DBs. */
 export async function rebuildIdentityGraph(db: Db): Promise<{ agents: number; edges: number }> {
-  let edgeCount = 0;
   const sessRows = await db.select().from(sessions).limit(5000);
 
-  const byAgent = new Map<string, { sessions: number; actions: number; row: (typeof sessRows)[number] }>();
+  const byAgent = new Map<string, { sessions: number; row: (typeof sessRows)[number] }>();
   for (const s of sessRows) {
     const key = `${s.machineId}|${s.agentId}`;
-    const agg = byAgent.get(key) ?? { sessions: 0, actions: 0, row: s };
+    const agg = byAgent.get(key) ?? { sessions: 0, row: s };
     agg.sessions++;
     byAgent.set(key, agg);
   }
+  if (byAgent.size === 0) return { agents: 0, edges: 0 };
 
-  for (const [key, agg] of byAgent) {
+  // One grouped count query instead of per-agent counts.
+  const actionCounts = await db
+    .select({ agentId: actionEvents.agentId, n: sql<number>`count(*)::int` })
+    .from(actionEvents)
+    .groupBy(actionEvents.agentId);
+  const countByAgent = new Map(actionCounts.map((r) => [r.agentId, r.n]));
+
+  const agentRows = [...byAgent.values()].map((agg) => {
     const s = agg.row;
-    const id = hashId('agent', s.machineId, s.agentId);
-    const [countRow] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(actionEvents)
-      .where(eq(actionEvents.agentId, s.agentId));
-    agg.actions = countRow?.n ?? 0;
+    return {
+      id: hashId('agent', s.machineId, s.agentId),
+      agentId: s.agentId,
+      toolSlug: s.toolSlug,
+      machineId: s.machineId,
+      hostname: s.hostname,
+      ownerEmail: s.userEmail,
+      sessionCount: agg.sessions,
+      actionCount: countByAgent.get(s.agentId) ?? 0,
+    };
+  });
+  await db.insert(agents).values(agentRows).onConflictDoUpdate({
+    target: agents.id,
+    set: {
+      lastSeenAt: sql`now()`,
+      ownerEmail: sql`EXCLUDED.owner_email`,
+      sessionCount: sql`EXCLUDED.session_count`,
+      actionCount: sql`EXCLUDED.action_count`,
+    },
+  });
 
-    await db
-      .insert(agents)
-      .values({
-        id,
-        agentId: s.agentId,
-        toolSlug: s.toolSlug,
-        machineId: s.machineId,
-        hostname: s.hostname,
-        ownerEmail: s.userEmail,
-        sessionCount: agg.sessions,
-        actionCount: agg.actions,
-      })
-      .onConflictDoUpdate({
-        target: agents.id,
-        set: {
-          lastSeenAt: sql`now()`,
-          ownerEmail: s.userEmail,
-          sessionCount: agg.sessions,
-          actionCount: agg.actions,
-        },
-      });
-
-    // owns: human → agent (attribution, high)
-    await upsertEdge(db, 'owns', `user:${s.userEmail}`, id, 'attribution', 'high');
-    edgeCount++;
-    // runs_on: agent → machine (attribution, high)
-    await upsertEdge(db, 'runs_on', id, `machine:${s.machineId}`, 'attribution', 'high');
-    edgeCount++;
-
-    // uses_mcp: agent → MCP servers configured on its machine (config,
-    // medium — machine-level association, not per-agent proof).
-    const mcps = await db.select().from(mcpServers).where(eq(mcpServers.machineId, s.machineId)).limit(200);
-    for (const m of mcps) {
-      await upsertEdge(db, 'uses_mcp', id, m.id, 'config', 'medium');
-      edgeCount++;
-    }
-
-    // touches_host: agent → egress hosts from the action trail (high).
-    const hosts = await db
-      .selectDistinct({ host: actionEvents.targetHost })
-      .from(actionEvents)
-      .where(eq(actionEvents.agentId, s.agentId))
-      .limit(100);
-    for (const h of hosts) {
-      if (!h.host) continue;
-      await upsertEdge(db, 'touches_host', id, `host:${h.host}`, 'action-trail', 'high');
-      edgeCount++;
-    }
-    void key;
+  // Collect ALL edges, then bulk-upsert once.
+  const mcps = await db.select().from(mcpServers).limit(2000);
+  const mcpsByMachine = new Map<string, typeof mcps>();
+  for (const m of mcps) {
+    const list = mcpsByMachine.get(m.machineId) ?? [];
+    list.push(m);
+    mcpsByMachine.set(m.machineId, list);
+  }
+  const hostRows = await db
+    .selectDistinct({ agentId: actionEvents.agentId, host: actionEvents.targetHost })
+    .from(actionEvents)
+    .where(sql`${actionEvents.targetHost} IS NOT NULL`)
+    .limit(5000);
+  const hostsByAgent = new Map<string, string[]>();
+  for (const h of hostRows) {
+    if (!h.host) continue;
+    const list = hostsByAgent.get(h.agentId) ?? [];
+    list.push(h.host);
+    hostsByAgent.set(h.agentId, list);
   }
 
-  return { agents: byAgent.size, edges: edgeCount };
+  const edges: { id: string; kind: string; fromId: string; toId: string; method: string; confidence: string }[] = [];
+  const addEdge = (kind: string, fromId: string, toId: string, method: string, confidence: string): void => {
+    edges.push({ id: hashId('edge', kind, fromId, toId), kind, fromId, toId, method, confidence });
+  };
+  for (const a of agentRows) {
+    addEdge('owns', `user:${a.ownerEmail}`, a.id, 'attribution', 'high');
+    addEdge('runs_on', a.id, `machine:${a.machineId}`, 'attribution', 'high');
+    for (const m of (mcpsByMachine.get(a.machineId) ?? []).slice(0, 200)) {
+      addEdge('uses_mcp', a.id, m.id, 'config', 'medium');
+    }
+    for (const host of (hostsByAgent.get(a.agentId) ?? []).slice(0, 100)) {
+      addEdge('touches_host', a.id, `host:${host}`, 'action-trail', 'high');
+    }
+  }
+  // Chunk bulk upserts (Postgres parameter limits).
+  for (let i = 0; i < edges.length; i += 500) {
+    await db.insert(identityEdges).values(edges.slice(i, i + 500)).onConflictDoUpdate({
+      target: identityEdges.id,
+      set: { lastSeenAt: sql`now()` },
+    });
+  }
+  return { agents: agentRows.length, edges: edges.length };
 }
 
 /** Agent 360: identity + counters + reach + recent actions. */
