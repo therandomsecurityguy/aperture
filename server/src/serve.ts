@@ -28,6 +28,7 @@ import { oidcRoutes, oidcConfigFromEnv } from './auth/oidc.js';
 import { exportRoutes } from './api/export.js';
 import { slackSink, alertNewFindings, deliverAlert, resetAlertEpisode } from './alerts/alerts.js';
 import type { AlertSink } from './alerts/alerts.js';
+import { sendWeeklyDigest } from './alerts/digest.js';
 import { fingerprint } from './findings/engine.js';
 import { governanceRoutes } from './governance/api.js';
 import { createHolds, expireHolds } from './governance/holds.js';
@@ -175,6 +176,18 @@ async function main(): Promise<void> {
       }
     };
     setInterval(() => { void sweep().catch(() => undefined); }, 15 * 60_000).unref();
+
+    // Weekly digest: Mondays ~09:00 UTC, deduped per ISO week. The hourly
+    // tick checks the day/hour so replicas and restarts never double-post.
+    const digestDb = db;
+    const digestSink = sink;
+    const digestTick = async (): Promise<void> => {
+      const now = new Date();
+      if (now.getUTCDay() === 1 && now.getUTCHours() === 9) {
+        await sendWeeklyDigest(digestDb, digestSink, now);
+      }
+    };
+    setInterval(() => { void digestTick().catch(() => undefined); }, 3_600_000).unref();
   }
 
   // Dual credential classes: human user tokens (role-scoped) and sensor
