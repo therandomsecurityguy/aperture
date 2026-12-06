@@ -37,6 +37,8 @@ import { captureConfigFromEnv } from './capture/sink.js';
 import { enforceRoutes } from './api/enforce.js';
 import { machinePosture, credentialPosture } from './analytics/posture.js';
 import { runRetention } from './jobs/retention.js';
+import { providersRoutes } from './providers/api.js';
+import { syncProvider } from './providers/billing.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -250,6 +252,19 @@ async function main(): Promise<void> {
     app.route('/', exportRoutes({ db: pgDb, authenticate }));
     app.route('/', governanceRoutes({ db: pgDb, authenticate, sink }));
     app.route('/', enforceRoutes({ db: pgDb, authenticate }));
+    app.route('/', providersRoutes({ db: pgDb, authenticate }));
+
+    // Provider billing sync: hourly when admin keys are configured
+    // (missing keys skip cleanly — never a failing job).
+    const billingDb = db;
+    const billingTick = async (): Promise<void> => {
+      for (const p of ['anthropic', 'openai'] as const) {
+        const r = await syncProvider(billingDb, p);
+        if (r.rows > 0) console.log(`billing: ${r.provider} ${r.rows} rows`);
+        else if (r.error && !r.error.includes('skipped')) console.warn(`billing: ${r.provider}: ${r.error}`);
+      }
+    };
+    setInterval(() => { void billingTick().catch(() => undefined); }, 3_600_000).unref();
     const captureCfg = captureConfigFromEnv();
     const retrievalSeedB64 = process.env['APERTURE_CAPTURE_PRIVATE_SEED'];
     app.route('/', captureRoutes({
