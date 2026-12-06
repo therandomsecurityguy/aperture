@@ -23,6 +23,14 @@ export type Db = ReturnType<typeof drizzle<typeof allSchema>>;
 export async function openDb(url: string): Promise<{ db: Db; close: () => Promise<void> }> {
   const sql = postgres(url, { max: 5 });
   const db = drizzle(sql, { schema: allSchema });
-  await migrate(db, { migrationsFolder: join(import.meta.dirname, 'migrations') });
+  // Test files open the same disposable DB in parallel; serialize the
+  // migrator with a Postgres advisory lock so concurrent CREATE TABLE
+  // attempts can't race (drizzle's own check-then-create is not atomic).
+  await sql`SELECT pg_advisory_lock(727073)`; // 'aperture' const
+  try {
+    await migrate(db, { migrationsFolder: join(import.meta.dirname, 'migrations') });
+  } finally {
+    await sql`SELECT pg_advisory_unlock(727073)`;
+  }
   return { db, close: () => sql.end() };
 }

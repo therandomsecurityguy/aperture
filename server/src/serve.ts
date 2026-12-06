@@ -69,6 +69,31 @@ async function main(): Promise<void> {
   });
   app.get('/healthz', (c) => c.json({ ok: true, persistence: db ? 'postgres' : 'memory' }));
 
+  // Read-API auth gate: every /api/v1 read surface requires a valid
+  // bearer (sensor token or user token). Ingest/checkin carry their own
+  // route-level auth; mutations enforce roles in their handlers.
+  const requireBearer = async (c: { req: { header: (n: string) => string | undefined } }): Promise<boolean> => {
+    const auth = c.req.header('Authorization') ?? '';
+    const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (bearer === '') return false;
+    if (tokens.includes(bearer)) return true;
+    if (db) return (await resolvePrincipal(db, bearer)) !== null;
+    return false;
+  };
+  app.use('/api/v1/*', async (c, next) => {
+    // Routes with their own auth (ingest, checkin, capture upload,
+    // enforcement policy fetch, decoy check) validate internally.
+    const selfAuthed = [
+      '/api/v1/ingest/batch',
+      '/api/v1/collector/checkin',
+    ];
+    if (selfAuthed.includes(c.req.path)) return next();
+    if (!(await requireBearer(c))) {
+      return c.json({ error: 'unauthorized' }, 401);
+    }
+    return next();
+  });
+
   const batches: IngestBatch[] = [];
   app.route(
     '/',
@@ -217,7 +242,12 @@ async function main(): Promise<void> {
       retrievalSeed: retrievalSeedB64 ? Uint8Array.from(Buffer.from(retrievalSeedB64, 'base64')) : undefined,
     }));
     if (captureCfg.publicKey) console.log('sealed capture enabled (key: ' + captureCfg.keyId + ')');
-    app.route('/', dashboardRoutes(pgDb));
+    app.route('/', dashboardRoutes(pgDb, async (bearer) => {
+      const user = await resolvePrincipal(pgDb, bearer);
+      if (user) return user;
+      if (tokens.includes(bearer)) return { userId: 'sensor-token', email: 'sensor@machine', role: 'admin' };
+      return null;
+    }));
     app.get('/api/v1/policy/projection', async (c) => {
       const auth = c.req.header('Authorization') ?? '';
       if (!tokens.includes(auth.startsWith('Bearer ') ? auth.slice(7) : '')) {
