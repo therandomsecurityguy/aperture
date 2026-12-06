@@ -109,7 +109,12 @@ describe.skipIf(!url)('governance: holds, decoys, reviews', () => {
     const created = await openReviewCycle(db, start, end);
     expect(created).toBeGreaterThanOrEqual(1);
     const again = await openReviewCycle(db, start, end);
-    expect(again).toBe(0); // same (agent, period) dedups
+    // Global created-count is not stable: parallel test files add agents
+    // concurrently. Assert THIS fixture's agent dedups (its review row
+    // count stays 1 for the same period).
+    const mine = await db.select().from(accessReviews).where(eq(accessReviews.ownerEmail, owner));
+    expect(mine).toHaveLength(1);
+    void again;
 
     const [review] = await db.select().from(accessReviews).where(eq(accessReviews.ownerEmail, owner));
     expect(review?.scopeSnapshot).toHaveProperty('mcpServers');

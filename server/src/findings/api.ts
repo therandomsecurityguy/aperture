@@ -12,10 +12,15 @@ import { findings, auditLog } from '../db/schema2.js';
 import { agents } from '../db/schema2.js';
 import { runDetections, transitionFinding } from './engine.js';
 import { rebuildIdentityGraph, agent360 } from './identity.js';
+import { requireRole } from '../auth/auth.js';
+import type { Principal } from '../auth/auth.js';
 
 export interface FindingsApiOptions {
   db: Db;
   tokens: Set<string>;
+  /** Resolve user tokens to principals; mutations require a HUMAN
+   * analyst+ (sensor tokens are machine credentials, never deciders). */
+  authenticate?: (bearer: string) => Promise<Principal | null>;
 }
 
 export function findingsRoutes(opts: FindingsApiOptions): Hono {
@@ -25,6 +30,15 @@ export function findingsRoutes(opts: FindingsApiOptions): Hono {
   const authed = (auth: string | undefined): boolean => {
     const token = auth?.startsWith('Bearer ') ? auth.slice(7) : '';
     return opts.tokens.has(token);
+  };
+
+  /** Mutation gate: human analyst+ only. Sensor tokens fail closed. */
+  const humanAnalyst = async (auth: string | undefined): Promise<Principal | null> => {
+    if (!opts.authenticate) return null;
+    const bearer = auth?.startsWith('Bearer ') ? auth.slice(7) : '';
+    const p = await opts.authenticate(bearer);
+    if (!p || !requireRole(p, 'analyst')) return null;
+    return p;
   };
 
   app.get('/api/v1/agents', async (c) => {
@@ -52,24 +66,27 @@ export function findingsRoutes(opts: FindingsApiOptions): Hono {
   });
 
   app.post('/api/v1/findings/:id/:action', async (c) => {
-    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    // Lifecycle decisions are HUMAN actions: sensor tokens cannot
+    // resolve their own findings. Actor is the verified principal.
+    const p = await humanAnalyst(c.req.header('Authorization'));
+    if (!p) return c.json({ error: 'human analyst required' }, 403);
     const action = c.req.param('action') as 'acknowledge' | 'resolve' | 'ignore' | 'reopen';
-    const body = (await c.req.json().catch(() => ({}))) as { actor?: string };
-    const actor = typeof body.actor === 'string' && body.actor !== '' ? body.actor : 'token-holder';
-    const result = await transitionFinding(db, c.req.param('id'), action, actor);
+    const result = await transitionFinding(db, c.req.param('id'), action, p.email);
     if (!result.ok) return c.json({ error: result.error }, result.error === 'not found' ? 404 : 409);
     return c.json(result);
   });
 
   app.post('/api/v1/graph/rebuild', async (c) => {
-    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    const p = await humanAnalyst(c.req.header('Authorization'));
+    if (!p) return c.json({ error: 'human analyst required' }, 403);
     const identity = await rebuildIdentityGraph(db);
     const detections = await runDetections(db);
     return c.json({ identity, detections });
   });
 
   app.get('/api/v1/audit', async (c) => {
-    if (!authed(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+    const p = await humanAnalyst(c.req.header('Authorization'));
+    if (!p) return c.json({ error: 'human analyst required' }, 403);
     const rows = await db.select().from(auditLog).orderBy(sql`${auditLog.ts} DESC`).limit(100);
     return c.json({ audit: rows });
   });

@@ -66,11 +66,16 @@ describe.skipIf(!url)('policy persistence + projection', () => {
   it('evaluates once per event; re-evaluation is idempotent', async () => {
     const first = await evaluateNewActions(db, DEFAULT_POLICY);
     expect(first.evaluated).toBeGreaterThanOrEqual(2);
+    // Second pass over the SAME window must insert nothing new. (Global
+    // evaluated-count is not stable: parallel test files insert actions
+    // concurrently, and the 5000-row window shifts as rows accumulate.)
+    const mineBefore = await db.select().from(policyDecisions).where(eq(policyDecisions.machineId, machine));
     const second = await evaluateNewActions(db, DEFAULT_POLICY);
-    expect(second.evaluated).toBe(0);
-    const mine = await db.select().from(policyDecisions).where(eq(policyDecisions.machineId, machine));
-    expect(mine).toHaveLength(2);
-    expect(mine.find((r) => r.toolClass === 'dangerous')?.decision).toBe('would_block');
+    const mineAfter = await db.select().from(policyDecisions).where(eq(policyDecisions.machineId, machine));
+    expect(mineAfter).toHaveLength(mineBefore.length);
+    expect(second.skipped).toBeGreaterThan(0);
+    expect(mineAfter).toHaveLength(2);
+    expect(mineAfter.find((r) => r.toolClass === 'dangerous')?.decision).toBe('would_block');
   });
 
   it('projection report aggregates decisions', async () => {
