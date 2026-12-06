@@ -4,7 +4,7 @@ import { openDb } from '../src/db/client.js';
 import type { Db } from '../src/db/client.js';
 import { fetchAnthropicSpend, fetchOpenAISpend, persistSpend, syncProvider } from '../src/providers/billing.js';
 import type { SpendRecord } from '../src/providers/billing.js';
-import { providerSpend, providerSyncRuns } from '../src/db/schema7.js';
+import { providerSpend } from '../src/db/schema7.js';
 import { providersRoutes } from '../src/providers/api.js';
 
 // Mock provider APIs via a local HTTP server; the connectors accept the
