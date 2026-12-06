@@ -4,6 +4,21 @@ All notable changes are documented here. Releases are cut automatically
 every 5 commits to `main` (see `docs/RELEASES.md`); this file summarizes
 each released version.
 
+## v0.6.0
+
+Security-hardened release (live localhost assessment + privilege split):
+
+- **Fix: unauthenticated read APIs** — global bearer gate on /api/v1/*
+- **Fix: open server-rendered dashboard** — token sign-in + HttpOnly cookie
+- **Fix: sensor-token privilege split** — machine credentials can never
+  mint user tokens, resolve findings, lift revocations, attest reviews,
+  or run retention; audit actor is the verified principal (spoofing fix)
+- Migration advisory lock (parallel boots/test files safe)
+- Windows path verification via hosted-runner probe (no VM): Codex,
+  Gemini, Copilot, OpenCode directory locations confirmed on real Windows
+- Public-ready: BSD-3-Clause license, logo lockup, README refresh,
+  SECURITY.md, CONTRIBUTING.md, CHANGELOG.md
+
 ## v0.5.0
 
 First **signed** release (ML-DSA-87 root signature over SHA256SUMS).
