@@ -21,7 +21,7 @@ import { rebuildIdentityGraph } from './findings/identity.js';
 import { runDetections } from './findings/engine.js';
 import { evaluateNewActions, projectionReport, DEFAULT_POLICY } from './policy/engine.js';
 import { dashboardRoutes } from './dashboard/dashboard.js';
-import { resolvePrincipal } from './auth/auth.js';
+import { resolvePrincipal, requireRole } from './auth/auth.js';
 import type { Principal } from './auth/auth.js';
 import { authRoutes } from './auth/api.js';
 import { oidcRoutes, oidcConfigFromEnv } from './auth/oidc.js';
@@ -177,6 +177,21 @@ async function main(): Promise<void> {
     setInterval(() => { void sweep().catch(() => undefined); }, 15 * 60_000).unref();
   }
 
+  // Dual credential classes: human user tokens (role-scoped) and sensor
+  // machine tokens (ingest/checkin/capture-upload + read APIs; NEVER
+  // human management, governance decisions, or enforcement control).
+  const authenticate = async (header: string): Promise<Principal | null> => {
+    const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
+    if (db) {
+      const user = await resolvePrincipal(db, bearer);
+      if (user) return user;
+    }
+    if (tokens.includes(bearer)) {
+      return { userId: 'sensor-token', email: 'sensor@machine', role: 'admin', kind: 'sensor' };
+    }
+    return null;
+  };
+
   // Retention: daily prune of aged actions/turns/decisions (audit-logged).
   if (db) {
     const retDb = db;
@@ -188,9 +203,10 @@ async function main(): Promise<void> {
     };
     setInterval(() => { void ret().catch(() => undefined); }, 24 * 3_600_000).unref();
     app.post('/api/v1/retention/run', async (c) => {
-      const auth = c.req.header('Authorization') ?? '';
-      if (!tokens.includes(auth.startsWith('Bearer ') ? auth.slice(7) : '')) {
-        return c.json({ error: 'unauthorized' }, 401);
+      // Destructive maintenance is a human admin action.
+      const p = await authenticate(c.req.header('Authorization') ?? '');
+      if (!p || !requireRole(p, 'admin')) {
+        return c.json({ error: 'human admin required' }, 403);
       }
       return c.json(await runRetention(retDb));
     });
@@ -211,19 +227,7 @@ async function main(): Promise<void> {
 
   if (db) {
     const pgDb = db;
-    // Dual credential classes: human user tokens (role-scoped) and
-    // sensor machine tokens (ingest/checkin only, admin-equivalent for
-    // the legacy read API until per-route scoping lands).
-    const authenticate = async (header: string): Promise<Principal | null> => {
-      const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
-      const user = await resolvePrincipal(pgDb, bearer);
-      if (user) return user;
-      if (tokens.includes(bearer)) {
-        return { userId: 'sensor-token', email: 'sensor@machine', role: 'admin' };
-      }
-      return null;
-    };
-    app.route('/', findingsRoutes({ db: pgDb, tokens: new Set(tokens) }));
+    app.route('/', findingsRoutes({ db: pgDb, tokens: new Set(tokens), authenticate }));
     app.route('/', authRoutes({ db: pgDb, authenticate }));
     const oidcCfg = oidcConfigFromEnv();
     if (oidcCfg) {
@@ -245,7 +249,7 @@ async function main(): Promise<void> {
     app.route('/', dashboardRoutes(pgDb, async (bearer) => {
       const user = await resolvePrincipal(pgDb, bearer);
       if (user) return user;
-      if (tokens.includes(bearer)) return { userId: 'sensor-token', email: 'sensor@machine', role: 'admin' };
+      if (tokens.includes(bearer)) return { userId: 'sensor-token', email: 'sensor@machine', role: 'admin', kind: 'sensor' };
       return null;
     }));
     app.get('/api/v1/policy/projection', async (c) => {

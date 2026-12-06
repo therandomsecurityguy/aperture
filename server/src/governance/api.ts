@@ -10,7 +10,7 @@ import { holds, decoys, accessReviews } from '../db/schema5.js';
 import { createHolds, expireHolds, decideHold } from './holds.js';
 import { mintDecoy, checkDecoyTouch } from './decoys.js';
 import { openReviewCycle, attestReview } from './reviews.js';
-import { requireRole } from '../auth/auth.js';
+import { requireRole, isSensor } from '../auth/auth.js';
 import type { Principal } from '../auth/auth.js';
 import type { AlertSink } from '../alerts/alerts.js';
 
@@ -118,8 +118,9 @@ export function governanceRoutes(opts: GovernanceOptions): Hono {
     }
     const [row] = await db.select().from(accessReviews).where(eq(accessReviews.id, c.req.param('id'))).limit(1);
     if (!row) return c.json({ error: 'not found' }, 404);
-    // Owners attest their own; admins may attest any.
-    if (p.role !== 'admin' && row.ownerEmail !== p.email) {
+    // Owners attest their own; human admins may attest any. Sensor
+    // tokens never attest (machine credentials are not accountable owners).
+    if (!requireRole(p, 'admin') && (isSensor(p) || row.ownerEmail !== p.email)) {
       return c.json({ error: 'owner or admin required' }, 403);
     }
     const result = await attestReview(db, c.req.param('id'), body.decision, p.email);

@@ -23,6 +23,7 @@ import { auditLog } from '../db/schema2.js';
 import { openSealed, ledgerId } from './sink.js';
 import type { CaptureConfig } from './sink.js';
 import type { Principal } from '../auth/auth.js';
+import { requireRole } from '../auth/auth.js';
 
 export interface CaptureApiOptions {
   db: Db;
@@ -80,7 +81,7 @@ export function captureRoutes(opts: CaptureApiOptions): Hono {
     const [row] = await db.select().from(captureBlobs).where(eq(captureBlobs.id, c.req.param('id'))).limit(1);
     if (!row) return c.json({ error: 'not found' }, 404);
     const [sess] = await db.select().from(sessions).where(eq(sessions.id, row.sessionId)).limit(1);
-    if (p.role !== 'admin' && sess?.userEmail !== p.email) {
+    if (!requireRole(p, 'admin') && sess?.userEmail !== p.email) {
       return c.json({ error: 'owner or admin required' }, 403);
     }
     let plain: Uint8Array;

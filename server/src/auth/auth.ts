@@ -20,6 +20,16 @@ export interface Principal {
   userId: string;
   email: string;
   role: Role;
+  /** Machine credential (sensor token): ingest/checkin/capture-upload
+   * only. NEVER human-management, governance decisions, or enforcement
+   * control — a compromised endpoint must not mint admin tokens or
+   * lift its own revocations. */
+  kind?: 'human' | 'sensor';
+}
+
+/** True when the principal is a machine credential. */
+export function isSensor(p: Principal): boolean {
+  return p.kind === 'sensor';
 }
 
 function hashToken(raw: string): string {
@@ -88,6 +98,9 @@ export function scopedEmail(p: Principal, requested?: string): string | undefine
 }
 
 export function requireRole(p: Principal, minimum: Role): boolean {
+  // Machine credentials never satisfy human-role requirements,
+  // regardless of the role field carried for legacy read access.
+  if (isSensor(p)) return false;
   return ROLES.indexOf(p.role) >= ROLES.indexOf(minimum);
 }
 

@@ -27,7 +27,7 @@ describe.skipIf(!url)('enforcement control plane', () => {
       db,
       authenticate: async (h) => {
         if (h === 'Bearer admin') return { userId: 'a', email: 'admin@example.com', role: 'admin' };
-        if (h === 'Bearer sensor') return { userId: 'sensor-token', email: 'sensor@machine', role: 'admin' };
+        if (h === 'Bearer sensor') return { userId: 'sensor-token', email: 'sensor@machine', role: 'admin', kind: 'sensor' as const };
         if (h === 'Bearer viewer') return { userId: 'v', email: 'v@example.com', role: 'viewer' };
         return null;
       },
