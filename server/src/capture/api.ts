@@ -14,13 +14,11 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Db } from '../db/client.js';
 import { captureBlobs } from '../db/schema5.js';
 import { sessions } from '../db/schema.js';
 import { auditLog } from '../db/schema2.js';
-import { openSealed, ledgerId } from './sink.js';
+import { openSealed, ledgerId, sinkFor } from './sink.js';
 import type { CaptureConfig } from './sink.js';
 import type { Principal } from '../auth/auth.js';
 import { requireRole } from '../auth/auth.js';
@@ -61,9 +59,7 @@ export function captureRoutes(opts: CaptureApiOptions): Hono {
       return c.json({ error: 'not your session' }, 403);
     }
     const id = ledgerId(sessionId, kind);
-    mkdirSync(cfg.dir, { recursive: true, mode: 0o700 });
-    const locator = join(cfg.dir, `${id}.aprs`);
-    writeFileSync(locator, blob, { mode: 0o600 });
+    const locator = await sinkFor(cfg).put(id, blob);
     await db.insert(captureBlobs).values({
       id, sessionId, machineId: sess.machineId, kind, locator,
       keyId: cfg.keyId, bytes: blob.length,
@@ -86,7 +82,7 @@ export function captureRoutes(opts: CaptureApiOptions): Hono {
     }
     let plain: Uint8Array;
     try {
-      plain = openSealed(opts.retrievalSeed, row.locator);
+      plain = await openSealed(cfg, opts.retrievalSeed, row.locator);
     } catch {
       return c.json({ error: 'unseal failed (wrong key?)' }, 500);
     }
