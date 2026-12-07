@@ -51,6 +51,7 @@ main, with signed checksums and six prebuilt sensor binaries.
 | `sensor/` (Go) | 12 source adapters (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Copilot CLI, Goose, Aider, Warp, Zed, Claude Desktop/Cowork, ChatGPT Desktop); MCP/credential/hook/skill/inventory discovery; on-device redaction; lossless sealed push; self-healing background collector (launchd/systemd/Scheduled Task); sealed capture; opt-in enforcement (decision endpoint, kill switch, MCP proxy with result redaction, hook installer); decoy planting/watch; release verification |
 | `server/` (TypeScript) | Sealed ingest (dedup, fail-closed); Postgres persistence + append-only migrations; identity graph + Agent 360; findings engine; observe-mode policy + projections; enforcement control plane (revocations, grants); governance (holds, decoys, access reviews); credential-posture grades; RBAC + OIDC; export registry (10 datasets); Slack alerts; retention; React dashboard |
 | `web/` (React) | Token-gated SPA at `/app`: overview, findings, agents, machines, posture, policy, holds |
+| `client/` (TS) | `@aperture/client` — zero-dependency SDK; OpenAPI 3.1 at `/api/openapi.json`; read-only MCP tools at `/mcp` |
 | `contract/` | Shared event fixtures + cross-language PQC vectors, tested by both pipelines |
 
 ## Quick start
