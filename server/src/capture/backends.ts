@@ -13,7 +13,13 @@
  */
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { S3Client } from '@aws-sdk/client-s3';
+import type { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+
+type S3Module = {
+  S3Client: typeof S3Client;
+  PutObjectCommand: typeof PutObjectCommand;
+  GetObjectCommand: typeof GetObjectCommand;
+};
 
 export interface SinkConfig {
   kind: 'local' | 's3';
@@ -72,7 +78,7 @@ export function s3Sink(cfg: SinkConfig): CaptureSink {
   const bucket = cfg.bucket;
   const prefix = cfg.prefix ?? 'aperture-capture';
 
-  async function sdk(): Promise<typeof import('@aws-sdk/client-s3')> {
+  async function sdk(): Promise<S3Module> {
     return import('@aws-sdk/client-s3');
   }
   let clientPromise: Promise<S3Client> | undefined;
