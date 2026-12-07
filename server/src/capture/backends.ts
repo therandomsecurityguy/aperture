@@ -13,6 +13,7 @@
  */
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import type { S3Client } from '@aws-sdk/client-s3';
 
 export interface SinkConfig {
   kind: 'local' | 's3';
@@ -74,8 +75,8 @@ export function s3Sink(cfg: SinkConfig): CaptureSink {
   async function sdk(): Promise<typeof import('@aws-sdk/client-s3')> {
     return import('@aws-sdk/client-s3');
   }
-  let clientPromise: Promise<InstanceType<typeof import('@aws-sdk/client-s3').S3Client>> | undefined;
-  async function client(): Promise<InstanceType<typeof import('@aws-sdk/client-s3').S3Client>> {
+  let clientPromise: Promise<S3Client> | undefined;
+  async function client(): Promise<S3Client> {
     if (!clientPromise) {
       clientPromise = sdk().then((s) => new s.S3Client({
         region: cfg.region ?? 'us-east-1',
