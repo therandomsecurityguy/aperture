@@ -39,6 +39,8 @@ import { machinePosture, credentialPosture } from './analytics/posture.js';
 import { runRetention } from './jobs/retention.js';
 import { providersRoutes } from './providers/api.js';
 import { syncProvider } from './providers/billing.js';
+import { openapiSpec } from './api/openapi.js';
+import { mcpRoutes } from './mcp/server.js';
 import { sessions, actionEvents, machines } from './db/schema.js';
 import type { IngestBatch } from './schema/events.js';
 
@@ -71,6 +73,8 @@ async function main(): Promise<void> {
     return bodyLimit({ maxSize: 1024 * 1024 })(c, next);
   });
   app.get('/healthz', (c) => c.json({ ok: true, persistence: db ? 'postgres' : 'memory' }));
+  // Machine-readable API contract (public; no data).
+  app.get('/api/openapi.json', (c) => c.json(openapiSpec()));
 
   // Read-API auth gate: every /api/v1 read surface requires a valid
   // bearer (sensor token or user token). Ingest/checkin carry their own
@@ -253,6 +257,7 @@ async function main(): Promise<void> {
     app.route('/', governanceRoutes({ db: pgDb, authenticate, sink }));
     app.route('/', enforceRoutes({ db: pgDb, authenticate }));
     app.route('/', providersRoutes({ db: pgDb, authenticate }));
+    app.route('/', mcpRoutes({ db: pgDb, authenticate }));
 
     // Provider billing sync: hourly when admin keys are configured
     // (missing keys skip cleanly — never a failing job).
