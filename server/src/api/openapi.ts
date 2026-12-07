@@ -1,0 +1,73 @@
+/**
+ * OpenAPI 3.1 description of the Aperture API — machine-readable
+ * contract served at GET /api/openapi.json (plan §8). Hand-maintained
+ * from the route surface; the Zod schemas remain the runtime source of
+ * truth, this is the published contract for SDK generation.
+ */
+
+const bearer = [{ bearerAuth: [] as string[] }];
+
+function op(summary: string, tag: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { summary, tags: [tag], security: bearer, responses: { '200': { description: 'OK' }, '401': { description: 'Unauthorized' }, '403': { description: 'Forbidden' } }, ...extra };
+}
+
+export function openapiSpec(): Record<string, unknown> {
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Aperture API',
+      version: '0.6.0',
+      description: 'Agentic security observability — PQC-only sensor ingest, findings, governance, enforcement. Bearer auth: sensor tokens (machine) or user tokens (role-scoped).',
+      license: { name: 'BSD-3-Clause' },
+    },
+    components: {
+      securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } },
+    },
+    paths: {
+      '/healthz': { get: { summary: 'Liveness + persistence mode', tags: ['meta'], responses: { '200': { description: 'OK' } } } },
+      '/api/v1/ingest/batch': { post: op('Upload a sealed ingest batch (seal-v1 body)', 'ingest', { requestBody: { content: { 'application/octet-stream': {} } } }) },
+      '/api/v1/collector/checkin': { post: op('Sensor health checkin', 'ingest') },
+      '/api/v1/stats': { get: op('Fleet counters', 'read') },
+      '/api/v1/sessions': { get: op('Recent sessions', 'read') },
+      '/api/v1/actions': { get: op('Action audit trail (filter: class)', 'read') },
+      '/api/v1/machines': { get: op('Machine health (in-memory plane)', 'read') },
+      '/api/v1/machines/db': { get: op('Machine health (durable)', 'read') },
+      '/api/v1/findings': { get: op('Findings (filter: status, severity)', 'findings') },
+      '/api/v1/findings/{id}/{action}': { post: op('Finding lifecycle: acknowledge|resolve|ignore|reopen (human analyst+)', 'findings') },
+      '/api/v1/agents': { get: op('Agent identities', 'identity') },
+      '/api/v1/agents/{id}': { get: op('Agent 360: reach + recent actions', 'identity') },
+      '/api/v1/graph/rebuild': { post: op('Rebuild identity graph + detections (human analyst+)', 'identity') },
+      '/api/v1/audit': { get: op('Audit log (human analyst+)', 'governance') },
+      '/api/v1/holds': { get: op('Approval holds (filter: status)', 'governance') },
+      '/api/v1/holds/refresh': { post: op('Create holds from critical findings + would_block (human analyst+)', 'governance') },
+      '/api/v1/holds/{id}/decide': { post: op('Approve/deny a hold (human analyst+; approve grants a time-boxed exception)', 'governance') },
+      '/api/v1/decoys': { get: op('Decoy inventory (fingerprints never listed)', 'governance'), post: op('Mint a decoy (human admin; value shown once)', 'governance') },
+      '/api/v1/decoys/check': { post: op('Report a canary fingerprint match', 'governance') },
+      '/api/v1/reviews': { get: op('Access reviews (viewers: own only)', 'governance') },
+      '/api/v1/reviews/open': { post: op('Open a review cycle (human admin)', 'governance') },
+      '/api/v1/reviews/{id}/attest': { post: op('Attest/revoke a review (owner or human admin)', 'governance') },
+      '/api/v1/capture': { get: op('Capture ledger (locators never listed)', 'capture'), post: op('Upload a sealed capture blob (seal-v1 only)', 'capture') },
+      '/api/v1/capture/{id}': { get: op('Retrieve + unseal (owner/human admin; vault seed required; audit-logged)', 'capture') },
+      '/api/v1/enforce/policy': { get: op('Sensor policy bundle: class rules, revocations, grants', 'enforcement') },
+      '/api/v1/enforce/revocations': { get: op('Active revocations (human analyst+)', 'enforcement') },
+      '/api/v1/enforce/revoke': { post: op('Revoke an agent or * for global halt (human admin)', 'enforcement') },
+      '/api/v1/enforce/lift': { post: op('Lift a revocation (human admin)', 'enforcement') },
+      '/api/v1/policy/projection': { get: op('Observe-mode projection report', 'policy') },
+      '/api/v1/posture': { get: op('Credential posture: machine grades + credential rows', 'posture') },
+      '/api/v1/providers/sync': { post: op('Trigger billing sync (human admin)', 'billing') },
+      '/api/v1/providers/spend': { get: op('Billed spend (separate plane from device estimates)', 'billing') },
+      '/api/v1/providers/syncs': { get: op('Sync run history (human analyst+)', 'billing') },
+      '/api/v1/providers/reconciliation': { get: op('Billed vs device coverage (compare, never sum)', 'billing') },
+      '/api/v1/export': { get: op('List export datasets', 'export') },
+      '/api/v1/export/{dataset}': { get: op('Export a dataset (format=csv|json; viewers row-scoped)', 'export') },
+      '/api/v1/retention/run': { post: op('Run retention prune (human admin; audit-logged)', 'maintenance') },
+      '/api/v1/me': { get: op('Current principal', 'auth') },
+      '/api/v1/users': { get: op('List users (human admin)', 'auth'), post: op('Create user (human admin)', 'auth') },
+      '/api/v1/users/{email}/token': { post: op('Mint a user token (human admin; shown once)', 'auth') },
+      '/api/v1/tokens': { get: op('List token metadata (human admin; hashes never listed)', 'auth') },
+      '/api/v1/tokens/{id}/revoke': { post: op('Revoke a token (human admin)', 'auth') },
+      '/auth/oidc/login': { get: { summary: 'Start OIDC sign-in (when configured)', tags: ['auth'], responses: { '302': { description: 'Redirect to IdP' } } } },
+      '/auth/oidc/callback': { get: { summary: 'OIDC callback (state+nonce verified)', tags: ['auth'], responses: { '302': { description: 'Redirect to /app with token fragment' } } } },
+    },
+  };
+}
