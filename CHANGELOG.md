@@ -4,6 +4,20 @@ All notable changes are documented here. Releases are cut automatically
 every 5 commits to `main` (see `docs/RELEASES.md`); this file summarizes
 each released version.
 
+## v0.7.0
+
+Complete API contract surfaces — the plan's interface set is fully delivered:
+
+- **OpenAPI 3.1** at `/api/openapi.json` (44 paths, public contract)
+- **MCP server** at `/mcp`: six read-only `aperture_*` tools — agents
+  ask, humans decide (no mutation tools by design)
+- **`@aperture/client`**: zero-dependency TypeScript SDK
+- **S3-compatible capture sink** (sealed bytes only; local default
+  unchanged; MinIO-class endpoints supported)
+- **Provider billing connectors**: Anthropic + OpenAI admin APIs,
+  billed-vs-device reconciliation (planes compared, never summed)
+- Weekly Slack digest (ISO-week dedup)
+
 ## v0.6.0
 
 Security-hardened release (live localhost assessment + privilege split):

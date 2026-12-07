@@ -42,7 +42,7 @@ What makes it different:
 
 ## Status
 
-**v0.6.x** — all four plan phases shipped (see `docs/PLAN.md` and
+**v0.7.x** — all four plan phases shipped (see `docs/PLAN.md` and
 `docs/RELEASES.md`). Releases are cut automatically every 5 commits to
 main, with signed checksums and six prebuilt sensor binaries.
 
