@@ -13,21 +13,21 @@ import { captureBlobs } from '../src/db/schema5.js';
 import { auditLog } from '../src/db/schema2.js';
 
 describe('capture sink (pure)', () => {
-  it('fails closed without a public key', () => {
+  it('fails closed without a public key', async () => {
     const cfg = { publicKey: undefined, keyId: 'k', dir: mkdtempSync(join(tmpdir(), 'cap-')) };
-    expect(() => storeSealed(cfg, 's', 'transcript', new Uint8Array([1]))).toThrow(/fail closed/);
+    await expect(storeSealed(cfg, 's', 'transcript', new Uint8Array([1]))).rejects.toThrow(/fail closed/);
   });
 
-  it('stores ciphertext only; retrieval needs the seed', () => {
+  it('stores ciphertext only; retrieval needs the seed', async () => {
     const kp = generateCaptureKey();
     const dir = mkdtempSync(join(tmpdir(), 'cap-'));
     const cfg = { publicKey: kp.publicKey, keyId: 'k1', dir };
     const secret = new TextEncoder().encode('transcript content');
-    const stored = storeSealed(cfg, 'sess_a', 'transcript', secret);
+    const stored = await storeSealed(cfg, 'sess_a', 'transcript', secret);
     const onDisk = readFileSync(stored.locator);
     expect(Buffer.from(onDisk).includes(Buffer.from(secret))).toBe(false);
-    expect(openSealed(kp.privateSeed, stored.locator)).toEqual(secret);
-    expect(() => openSealed(generateCaptureKey().privateSeed, stored.locator)).toThrow();
+    expect(await openSealed(cfg, kp.privateSeed, stored.locator)).toEqual(secret);
+    await expect(openSealed(cfg, generateCaptureKey().privateSeed, stored.locator)).rejects.toThrow();
   });
 
   it('env config defaults to disabled', () => {
