@@ -62,6 +62,15 @@ reaches the model.
 ### Option D — Vault migration of discovered secrets
 `aperture secrets vault-push` moves a discovered at-rest secret into
 1Password/Bitwarden via the operator's CLI.
+
+**Preferred path: Bitwarden MCP** (when the operator's agent harness has
+the Bitwarden MCP server connected). Verified live: create → read-back →
+delete round-trip via `create_item` (type 2 secure note), `get
+object=item`, `delete object=item`. Advantages over the CLI path:
+structured API (no base64-in-argv concern at all), no subprocess, no
+session-unlock dance — the MCP server owns custody. The agent performs
+the push as a reviewed tool call; the same custody invariants apply
+(value never enters Aperture storage; rotation note included).
 - ✅ Removes the standing plaintext credential (the root cause)
 - ⚠️ Custody question: who touches the value, and where does it go?
 
