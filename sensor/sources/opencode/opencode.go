@@ -108,9 +108,42 @@ func (Adapter) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
 			sess.Actions = actions
 			sess.Turns[0].ToolCallCount = &toolCount
 		}
+		sess.PromptSecrets = scanPromptSecrets(db, id)
 		out = append(out, sess)
 	}
 	return out, rows.Err()
+}
+
+// scanPromptSecrets scans USER-message text parts in memory (privacy
+// invariant: only redacted evidence leaves). User parts are identified
+// by joining part → message and filtering role=user; text parts carry
+// {"type":"text","text":"…"}.
+func scanPromptSecrets(db *sql.DB, extSessionID string) []contract.PromptSecretHit {
+	rows, err := db.Query(`
+		SELECT p.data FROM part p
+		JOIN message m ON p.message_id = m.id
+		WHERE p.session_id = ? AND m.data LIKE '%"role":"user"%'
+		ORDER BY p.time_created, p.id LIMIT 2000`, extSessionID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	scanner := sources.NewPromptScanner()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			continue
+		}
+		var p struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal([]byte(raw), &p) != nil || p.Type != "text" {
+			continue
+		}
+		scanner.ScanText(p.Text)
+	}
+	return scanner.Hits()
 }
 
 func scanActions(db *sql.DB, extSessionID, sessionID string, attr contract.Attribution) ([]contract.ActionEvent, int, error) {

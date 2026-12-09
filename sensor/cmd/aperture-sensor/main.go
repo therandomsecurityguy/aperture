@@ -25,6 +25,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/mcpproxy"
 	"github.com/aperture-security/aperture/sensor/paths"
 	"github.com/aperture-security/aperture/sensor/push"
+	"github.com/aperture-security/aperture/sensor/redact"
 	"github.com/aperture-security/aperture/sensor/scan"
 	"github.com/aperture-security/aperture/sensor/sources"
 	"github.com/aperture-security/aperture/sensor/sources/aider"
@@ -40,6 +41,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/warp"
 	"github.com/aperture-security/aperture/sensor/sources/zed"
 	"github.com/aperture-security/aperture/sensor/state"
+	"github.com/aperture-security/aperture/sensor/vault"
 )
 
 func usage() {
@@ -55,6 +57,8 @@ Usage:
   aperture-sensor decoy plant --id ID --path P --value V --fingerprint F
                                               plant a server-minted canary (value used once)
   aperture-sensor decoy check                 report canary reads/removals to the server
+  aperture-sensor secrets vault-push --source <file> --backend bitwarden|1password [--name N] [--vault V]
+                                              migrate a discovered secret to your password manager (value: file → CLI stdin only; source file untouched)
   aperture-sensor verify-release <file> <sig> verify a release file (ML-DSA-87)
   aperture-sensor hooks install|uninstall     wire Claude Code PreToolUse to the decision endpoint (opt-in; writes agent config)
   aperture-sensor paths [--json] [--all]      discover known source paths
@@ -90,6 +94,8 @@ func main() {
 		err = cmdMcpProxy(args[1:])
 	case "decoy":
 		err = cmdDecoy(args[1:])
+	case "secrets":
+		err = cmdSecrets(args[1:])
 	case "verify-release":
 		err = cmdVerifyRelease(args[1:])
 	case "hooks":
@@ -538,6 +544,58 @@ func cmdHooks(args []string) error {
 	default:
 		return fmt.Errorf("hooks: unknown subcommand %q", args[0])
 	}
+}
+
+func cmdSecrets(args []string) error {
+	if len(args) == 0 || args[0] != "vault-push" {
+		return fmt.Errorf("secrets: vault-push --source <file> --backend bitwarden|1password")
+	}
+	fs := flag.NewFlagSet("secrets vault-push", flag.ContinueOnError)
+	source := fs.String("source", "", "file containing the secret")
+	backendName := fs.String("backend", "", "bitwarden|1password")
+	name := fs.String("name", "", "item name (default aperture/<file basename>)")
+	vaultName := fs.String("vault", "", "target vault (1password)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *source == "" || *backendName == "" {
+		return fmt.Errorf("secrets vault-push: --source and --backend required")
+	}
+	backend, err := vault.For(*backendName)
+	if err != nil {
+		return err
+	}
+	if op, ok := backend.(*vault.OnePassword); ok && *vaultName != "" {
+		op.Vault = *vaultName
+	}
+	// Fail-closed BEFORE reading the value: CLI must exist and be unlocked.
+	if err := backend.Available(); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(*source)
+	if err != nil {
+		return err
+	}
+	hits := redact.Scan(string(data), 1)
+	if len(hits) == 0 {
+		return fmt.Errorf("secrets vault-push: no credential-shaped value found in %s", *source)
+	}
+	// Extract the FIRST match's raw value locally; it goes straight to
+	// the CLI stdin and is never stored, logged, or transmitted here.
+	value := redact.FirstMatch(string(data))
+	if value == "" {
+		return fmt.Errorf("secrets vault-push: could not isolate the credential value")
+	}
+	itemName := *name
+	if itemName == "" {
+		itemName = "aperture/" + filepath.Base(*source)
+	}
+	note := fmt.Sprintf("Migrated by Aperture from %s (%s). ROTATE the original credential — vaulting does not un-leak it.", *source, hits[0].Pattern)
+	if err := backend.Push(itemName, value, note); err != nil {
+		return err
+	}
+	fmt.Printf("pushed %s to %s (source file untouched; rotate the original credential)\n", itemName, backend.Name())
+	return nil
 }
 
 func cmdDoctor() error {

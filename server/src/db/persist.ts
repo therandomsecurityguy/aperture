@@ -53,6 +53,21 @@ export async function persistBatch(db: Db, batch: IngestBatch): Promise<PersistS
     stats.sessions++;
     stats.turns += s.turns.length;
     stats.actions += s.actions.length;
+    // Prompt-secret exposures fold into the credential plane with a
+    // prompt: source marker — redacted evidence only, dedup per
+    // (machine, session, pattern).
+    for (const ps of s.promptSecrets ?? []) {
+      const id = hashId('cred', s.attribution.machineId, `prompt:${s.sessionId}`, ps.pattern, ps.redacted);
+      await db.insert(credentialFindings).values({
+        id, machineId: s.attribution.machineId,
+        source: `prompt:${s.externalSessionId}`,
+        pattern: ps.pattern, redacted: ps.redacted, worldReadable: false,
+      }).onConflictDoUpdate({
+        target: credentialFindings.id,
+        set: { lastSeenAt: sql`now()`, occurrenceCount: sql`${credentialFindings.occurrenceCount} + 1` },
+      });
+      stats.credentials++;
+    }
   }
 
   for (const m of batch.mcpServers ?? []) {

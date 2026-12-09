@@ -54,6 +54,7 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 	var turns []contract.Turn
 	var turnCalls [][]rawCall
 	var pending []rawCall
+	prompts := sources.NewPromptScanner()
 	turnIdx, legacyIdx := 0, 0
 
 	flushTurn := func(ts string, input, cached, output int64) {
@@ -102,6 +103,10 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 			}
 		case "event_msg":
 			if payload == nil {
+				return true
+			}
+			if sources.Str(payload, "type") == "user_message" {
+				prompts.ScanText(sources.Str(payload, "message"))
 				return true
 			}
 			if sources.Str(payload, "type") == "token_count" && ts != "" {
@@ -185,6 +190,7 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 		GitBranch:         redact.Cap(gitBranch, 250),
 		Turns:             turns,
 		Actions:           []contract.ActionEvent{},
+		PromptSecrets:     prompts.Hits(),
 	}
 	seq := 0
 	for i := range turns {

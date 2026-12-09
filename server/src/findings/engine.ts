@@ -209,6 +209,19 @@ export async function runDetections(db: Db): Promise<UpsertStats> {
   }
 
   for (const c of await db.select().from(credentialFindings).limit(1000)) {
+    // Prompt-side exposures are a distinct, CRITICAL rule: the secret
+    // already reached the model provider — rotation is the response.
+    if (c.source.startsWith('prompt:')) {
+      await raise({
+        rule: 'secret_in_prompt',
+        severity: 'critical',
+        anchor: c.id,
+        machineId: c.machineId,
+        title: `${c.pattern} pasted into an agent prompt (${c.source}) — rotate this credential`,
+        evidence: { pattern: c.pattern, redacted: c.redacted, session: c.source },
+      });
+      continue;
+    }
     await raise({
       rule: 'plaintext_token',
       severity: c.worldReadable ? 'high' : 'warn',

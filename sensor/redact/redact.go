@@ -82,6 +82,17 @@ func Scan(text string, maxHits int) []Hit {
 	return hits
 }
 
+// FirstMatch returns the raw first credential match (for local-only
+// vault migration — the caller must never store/log/transmit it).
+func FirstMatch(text string) string {
+	for _, p := range catalog {
+		if m := p.Re.FindString(text); m != "" {
+			return m
+		}
+	}
+	return ""
+}
+
 // Text replaces every credential-shaped match with its masked form.
 // Used for tool-call inputs before they enter the event schema.
 func Text(text string) string {

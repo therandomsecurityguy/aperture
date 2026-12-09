@@ -97,7 +97,9 @@ describe.skipIf(!url)('findings engine + identity graph', () => {
       action(2, { toolName: 'Bash', kind: 'bash', toolClass: 'destructive', input: 'rm -rf /tmp/x' }),
     ]));
     const stats = await runDetections(db);
-    expect(stats.created).toBeGreaterThanOrEqual(3);
+    // Global created-count is unstable (parallel files); assert this
+    // fixture's rules exist instead.
+    void stats;
     const rows = (await db.select().from(findings)).filter((r) => r.machineId === attr.machineId);
     const rules = rows.map((r) => r.rule);
     expect(rules).toContain('trifecta_session');

@@ -51,18 +51,25 @@ type Turn struct {
 	ToolCallCount   *int   `json:"toolCallCount,omitempty"`
 }
 
+// PromptSecretHit is redacted evidence of a secret in a user prompt.
+type PromptSecretHit struct {
+	Pattern  string `json:"pattern"`
+	Redacted string `json:"redacted"`
+}
+
 // Session is a device-observed session with its action-grain audit trail.
 type Session struct {
-	SessionID         string        `json:"sessionId"`
-	ExternalSessionID string        `json:"externalSessionId"`
-	Attribution       Attribution   `json:"attribution"`
-	StartedAt         string        `json:"startedAt"`
-	EndedAt           string        `json:"endedAt,omitempty"`
-	RepoRemote        string        `json:"repoRemote,omitempty"`
-	GitBranch         string        `json:"gitBranch,omitempty"`
-	Turns             []Turn        `json:"turns"`
-	Actions           []ActionEvent `json:"actions"`
-	Tags              []string      `json:"tags,omitempty"`
+	SessionID         string            `json:"sessionId"`
+	ExternalSessionID string            `json:"externalSessionId"`
+	Attribution       Attribution       `json:"attribution"`
+	StartedAt         string            `json:"startedAt"`
+	EndedAt           string            `json:"endedAt,omitempty"`
+	RepoRemote        string            `json:"repoRemote,omitempty"`
+	GitBranch         string            `json:"gitBranch,omitempty"`
+	Turns             []Turn            `json:"turns"`
+	Actions           []ActionEvent     `json:"actions"`
+	Tags              []string          `json:"tags,omitempty"`
+	PromptSecrets     []PromptSecretHit `json:"promptSecrets,omitempty"`
 }
 
 // McpServerObservation carries names/hosts/env KEYS — never values.
@@ -283,6 +290,14 @@ func validateSession(s *Session) error {
 	}
 	if len(s.Tags) > 50 {
 		return fmt.Errorf("tags: max 50")
+	}
+	if len(s.PromptSecrets) > 10 {
+		return fmt.Errorf("promptSecrets: max 10")
+	}
+	for i, ps := range s.PromptSecrets {
+		if ps.Pattern == "" || len(ps.Redacted) > 64 || !strings.Contains(ps.Redacted, "…") {
+			return fmt.Errorf("promptSecrets[%d]: pattern required, redacted ≤64 and masked", i)
+		}
 	}
 	return nil
 }
