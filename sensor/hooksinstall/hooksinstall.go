@@ -61,6 +61,38 @@ func InstallClaude(settingsPath, endpoint, token string) error {
 		kept = append(kept, e)
 	}
 	hooks["PreToolUse"] = append(kept, entry)
+	// UserPromptSubmit: prompt-secret prevention (plan Layer 2). The
+	// prompt is scanned locally BEFORE submission; secret-shaped content
+	// blocks with an explanation. Fail-open on endpoint outage for THIS
+	// hook only (blocking all prompts on a dead endpoint would make the
+	// agent unusable; the detection layer still records exposures).
+	promptEntry := map[string]any{
+		"hooks": []any{map[string]any{
+			"type":    "command",
+			"command": buildPromptCommand(endpoint, token),
+		}},
+	}
+	sub, _ := hooks["UserPromptSubmit"].([]any)
+	var keptSub []any
+	for _, e := range sub {
+		if m, ok := e.(map[string]any); ok {
+			if hs, ok := m["hooks"].([]any); ok {
+				isOurs := false
+				for _, h := range hs {
+					if hm, ok := h.(map[string]any); ok {
+						if c, ok := hm["command"].(string); ok && containsMarker(c) {
+							isOurs = true
+						}
+					}
+				}
+				if isOurs {
+					continue
+				}
+			}
+		}
+		keptSub = append(keptSub, e)
+	}
+	hooks["UserPromptSubmit"] = append(keptSub, promptEntry)
 	doc["hooks"] = hooks
 
 	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
@@ -108,6 +140,27 @@ except Exception:
     print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Aperture endpoint unreachable - fail closed"}}))'`
 }
 
+// buildPromptCommand renders the UserPromptSubmit hook: scan the prompt
+// at the loopback endpoint; block submission when secret-shaped content
+// is present. Marker comment keeps install idempotent.
+func buildPromptCommand(endpoint, token string) string {
+	header := ""
+	if token != "" {
+		header = `,"Authorization":"Bearer ` + token + `"`
+	}
+	return `# ` + marker + `
+python3 -c 'import json,sys,urllib.request
+try:
+    d=json.load(sys.stdin)
+    body=json.dumps({"prompt":d.get("prompt","")}).encode()
+    req=urllib.request.Request("` + endpoint + `/scan-prompt",body,{"Content-Type":"application/json"` + header + `})
+    r=json.load(urllib.request.urlopen(req,timeout=2))
+    if r.get("decision")=="hold":
+        print(json.dumps({"decision":"block","reason":"Aperture: credential-shaped content in prompt ("+",".join(r.get("patterns",[]))+"). Remove the secret or vault it first: aperture-sensor secrets vault-push"}))
+except Exception:
+    pass'`
+}
+
 // UninstallClaude removes the Aperture hook entry, leaving everything else.
 func UninstallClaude(settingsPath string) error {
 	data, err := os.ReadFile(settingsPath)
@@ -143,6 +196,28 @@ func UninstallClaude(settingsPath string) error {
 		kept = append(kept, e)
 	}
 	hooks["PreToolUse"] = kept
+	// Remove our UserPromptSubmit entry too.
+	sub, _ := hooks["UserPromptSubmit"].([]any)
+	var keptSub []any
+	for _, e := range sub {
+		if m, ok := e.(map[string]any); ok {
+			if hs, ok := m["hooks"].([]any); ok {
+				isOurs := false
+				for _, h := range hs {
+					if hm, ok := h.(map[string]any); ok {
+						if c, ok := hm["command"].(string); ok && containsMarker(c) {
+							isOurs = true
+						}
+					}
+				}
+				if isOurs {
+					continue
+				}
+			}
+		}
+		keptSub = append(keptSub, e)
+	}
+	hooks["UserPromptSubmit"] = keptSub
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err

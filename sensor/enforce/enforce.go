@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aperture-security/aperture/sensor/redact"
 )
 
 // Decision is the response to a tool-call evaluation.
@@ -238,6 +240,42 @@ func (e *Engine) Serve(token string, port int) (string, func(), error) {
 			req.ToolClass = ClassifyByName(req.ToolName)
 		}
 		writeJSON(w, e.Evaluate(req))
+	})
+	// Prompt prevention (plan Layer 2): scan a prompt for credential
+	// shapes BEFORE submission. The prompt text stays on this machine —
+	// the endpoint is loopback; only the decision leaves. hold ⇒ the
+	// UserPromptSubmit hook blocks submission pending human review.
+	mux.HandleFunc("/scan-prompt", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		if token != "" && r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Prompt string `json:"prompt"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&req); err != nil {
+			writeJSON(w, map[string]any{"decision": "hold", "reason": "bad-request"})
+			return
+		}
+		hits := redact.Scan(req.Prompt, 5)
+		if len(hits) > 0 {
+			patterns := make([]string, 0, len(hits))
+			for _, h := range hits {
+				patterns = append(patterns, h.Pattern)
+			}
+			writeJSON(w, map[string]any{
+				"decision": "hold",
+				"rule":     "secret_shaped_prompt",
+				"patterns": patterns,
+				"reason":   "credential-shaped content in prompt — review before sending to the model",
+			})
+			return
+		}
+		writeJSON(w, map[string]any{"decision": "allow"})
 	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]string{"ok": "true"})
