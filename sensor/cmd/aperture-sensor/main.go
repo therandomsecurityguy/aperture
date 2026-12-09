@@ -38,6 +38,8 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/geminicli"
 	"github.com/aperture-security/aperture/sensor/sources/goose"
 	"github.com/aperture-security/aperture/sensor/sources/opencode"
+	"github.com/aperture-security/aperture/sensor/sources/roofamily"
+	"github.com/aperture-security/aperture/sensor/sources/vscode"
 	"github.com/aperture-security/aperture/sensor/sources/warp"
 	"github.com/aperture-security/aperture/sensor/sources/zed"
 	"github.com/aperture-security/aperture/sensor/state"
@@ -141,6 +143,8 @@ var adapters = []sources.Adapter{
 	zed.Adapter{},
 	claudedesktop.Adapter{},
 	chatgptdesktop.Adapter{},
+	vscode.Adapter{},
+	roofamily.Adapter{},
 }
 
 func stateDir() string {
