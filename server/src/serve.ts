@@ -10,6 +10,7 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { intParam } from './api/params.js';
 import { desc, sql } from 'drizzle-orm';
 import { ingestRoutes } from './api/ingest.js';
 import { collectorRoutes, classify } from './api/collector.js';
@@ -257,6 +258,7 @@ async function main(): Promise<void> {
     app.route('/', governanceRoutes({ db: pgDb, authenticate, sink }));
     app.route('/', enforceRoutes({ db: pgDb, authenticate }));
     app.route('/', providersRoutes({ db: pgDb, authenticate }));
+    app.use('/mcp', bodyLimit({ maxSize: 1024 * 1024 }));
     app.route('/', mcpRoutes({ db: pgDb, authenticate }));
 
     // Provider billing sync: hourly when admin keys are configured
@@ -303,12 +305,12 @@ async function main(): Promise<void> {
       });
     });
     app.get('/api/v1/sessions', async (c) => {
-      const limit = Math.min(Number(c.req.query('limit') ?? 50), 200);
+      const limit = intParam(c.req.query('limit'), 50, 1, 200);
       const rows = await pgDb.select().from(sessions).orderBy(desc(sessions.startedAt)).limit(limit);
       return c.json({ sessions: rows });
     });
     app.get('/api/v1/actions', async (c) => {
-      const limit = Math.min(Number(c.req.query('limit') ?? 100), 500);
+      const limit = intParam(c.req.query('limit'), 100, 1, 500);
       const cls = c.req.query('class');
       const rows = cls
         ? await pgDb.select().from(actionEvents).where(sql`${actionEvents.toolClass} = ${cls}`).orderBy(desc(actionEvents.ts)).limit(limit)

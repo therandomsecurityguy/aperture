@@ -8,6 +8,7 @@ import type { Db } from '../db/client.js';
 import { providerSpend, providerSyncRuns } from '../db/schema7.js';
 import { turns, sessions } from '../db/schema.js';
 import { syncProvider } from './billing.js';
+import { intParam } from '../api/params.js';
 import { requireRole } from '../auth/auth.js';
 import type { Principal } from '../auth/auth.js';
 
@@ -35,7 +36,7 @@ export function providersRoutes(opts: ProvidersApiOptions): Hono {
   app.get('/api/v1/providers/spend', async (c) => {
     const p = await principal(c);
     if (!p) return c.json({ error: 'unauthorized' }, 401);
-    const days = Math.min(Number(c.req.query('days') ?? 30), 365);
+    const days = intParam(c.req.query('days'), 30, 1, 365);
     const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
     const rows = await db.select().from(providerSpend)
       .where(sql`${providerSpend.day} >= ${since}`)
@@ -63,7 +64,7 @@ export function providersRoutes(opts: ProvidersApiOptions): Hono {
   app.get('/api/v1/providers/reconciliation', async (c) => {
     const p = await principal(c);
     if (!p || !requireRole(p, 'analyst')) return c.json({ error: 'analyst required' }, 403);
-    const days = Math.min(Number(c.req.query('days') ?? 7), 90);
+    const days = intParam(c.req.query('days'), 7, 1, 90);
     const since = new Date(Date.now() - days * 86_400_000);
     const sinceDay = since.toISOString().slice(0, 10);
 
