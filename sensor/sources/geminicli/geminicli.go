@@ -119,6 +119,7 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 	}
 	var firstTS, lastTS string
 	seq := 0
+	prompts := sources.NewPromptScanner()
 	for _, msg := range messages {
 		ts := sources.NormalizeTS(msg.Timestamp)
 		if ts != "" {
@@ -126,6 +127,10 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 				firstTS = ts
 			}
 			lastTS = ts
+		}
+		if msg.Type == "user" {
+			prompts.ScanText(sources.ContentText(msg.Content))
+			continue
 		}
 		if msg.Type != "gemini" {
 			continue
@@ -197,6 +202,7 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 		return nil
 	}
 	sess.EndedAt = lastTS
+	sess.PromptSecrets = prompts.Hits()
 	if len(sess.Turns) > 2000 {
 		sess.Turns = sess.Turns[:2000]
 	}

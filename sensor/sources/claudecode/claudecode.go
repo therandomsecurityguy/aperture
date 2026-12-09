@@ -65,6 +65,7 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 	var turnOrder []string
 	var actions []contract.ActionEvent
 	seq := 0
+	prompts := sources.NewPromptScanner()
 
 	_ = sources.EachLine(fp, func(m map[string]any) bool {
 		if externalID == "" {
@@ -79,6 +80,13 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 				startedAt = ts
 			}
 			endedAt = ts
+		}
+		// Prompt-secret scan: in memory, redacted evidence only.
+		if sources.Str(m, "type") == "user" {
+			if msg := sources.Sub(m, "message"); msg != nil {
+				prompts.ScanText(sources.ContentText(msg["content"]))
+			}
+			return true
 		}
 		if sources.Str(m, "type") != "assistant" {
 			return true
@@ -175,6 +183,7 @@ func parseFile(fp string, attr contract.Attribution) *contract.Session {
 		}
 	}
 	sess.Actions = actions
+	sess.PromptSecrets = prompts.Hits()
 	if len(sess.Turns) > 2000 {
 		sess.Turns = sess.Turns[:2000]
 	}

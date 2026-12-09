@@ -70,6 +70,15 @@ export const AttributionSchema = z.object({
 });
 export type Attribution = z.infer<typeof AttributionSchema>;
 
+/** Secret hit in a user prompt — REDACTED evidence only, scanned in
+ * memory on device. The prompt text itself never ships (privacy
+ * invariant); only pattern + masked excerpt. */
+export const PromptSecretHitSchema = z.object({
+  pattern: z.string().max(100),
+  redacted: z.string().max(64).refine((s) => s.includes('…'), 'must be masked'),
+});
+export type PromptSecretHit = z.infer<typeof PromptSecretHitSchema>;
+
 /** Per-turn model usage (no prompt text — privacy invariant). */
 export const TurnSchema = z.object({
   turnId: z.string().min(1).max(200),
@@ -100,6 +109,8 @@ export const SessionSchema = z.object({
   turns: z.array(TurnSchema).max(2000),
   actions: z.array(ActionEventSchema).max(5000),
   tags: z.array(z.string().max(200)).max(50).optional(),
+  /** Secrets detected in user prompts (in-memory on-device scan). */
+  promptSecrets: z.array(PromptSecretHitSchema).max(10).optional(),
 });
 export type Session = z.infer<typeof SessionSchema>;
 
