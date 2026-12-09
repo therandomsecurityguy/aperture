@@ -212,6 +212,25 @@ var KnownPaths = []Bundle{
 		},
 	},
 
+	// ── Continue / Amp / LM Studio ───────────────────────────────────
+	{
+		Slug: "continue.sessions", Description: "Continue chat sessions (per-session JSON + index)",
+		Kind: ConfigDir, Candidates: all("{home}/.continue/sessions"),
+	},
+	{
+		Slug: "amp.threads", Description: "Amp thread JSON store (T-<uuid>.json)",
+		Kind: ConfigDir,
+		Candidates: map[OS][]string{
+			Darwin: {"{home}/.local/share/amp/threads"},
+			Linux:  {"{home}/.local/share/amp/threads"},
+			Win32:  {"{localappdata}/amp/threads", "{appdata}/amp/threads"},
+		},
+	},
+	{
+		Slug: "lmstudio.conversations", Description: "LM Studio local chat conversations",
+		Kind: ConfigDir, Candidates: all("{home}/.lmstudio/conversations"),
+	},
+
 	// ── VS Code family (Copilot Chat) ────────────────────────────────
 	{
 		Slug: "vscode.workspaceStorage", Description: "VS Code-family per-workspace storage (Copilot chatSessions)",
