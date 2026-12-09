@@ -36,6 +36,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/copilotcli"
 	"github.com/aperture-security/aperture/sensor/sources/cursor"
 	"github.com/aperture-security/aperture/sensor/sources/cursorcli"
+	"github.com/aperture-security/aperture/sensor/sources/finaladapters"
 	"github.com/aperture-security/aperture/sensor/sources/geminicli"
 	"github.com/aperture-security/aperture/sensor/sources/goose"
 	"github.com/aperture-security/aperture/sensor/sources/opencode"
@@ -151,6 +152,9 @@ var adapters = []sources.Adapter{
 	smalladapters.Continue{},
 	smalladapters.Amp{},
 	smalladapters.LMStudio{},
+	finaladapters.Qwen{},
+	finaladapters.Kiro{},
+	finaladapters.OpenHands{},
 }
 
 func stateDir() string {

@@ -3,9 +3,14 @@
 
 ---
 
-## Part 1 — Adapter coverage (12 today, ~36 known surfaces)
+## Part 1 — Adapter coverage — ✅ COMPLETE (21 surfaces)
 
-Priority order (fleet share × effort):
+All priority items shipped (vscode+CRDT, roo-family, cursor-cli,
+continue, amp, lmstudio, qwen, kiro, openhands). Remaining long tail
+(Pi, Crush, Siri, niche agents) is add-on-demand. App-identity scanner
+(signed-in account per desktop app) is the one planned item still open.
+
+Original priority table:
 
 | # | Surface | Store | Why |
 |---|---|---|---|
@@ -144,17 +149,17 @@ available as an explicit per-policy choice later, never the default.
 
 ## Part 5 — Implementation slices
 
-- [~] **Slice 1 (in progress)**: `PromptScanner` (in-memory, deduped,
+- [x] **Slice 1 (shipped, v0.8.0)**: `PromptScanner` (in-memory, deduped,
       ≤10 hits, 64KB window) + `promptSecrets` schema field on both
       sides + Claude Code adapter wired; remaining adapters + server
       `secret_in_prompt` rule + fixtures next
-- [ ] **Slice 2**: vault package (bitwarden/1password CLI backends,
+- [x] **Slice 2 (shipped; Bitwarden MCP verified as preferred path)**: vault package (bitwarden/1password CLI backends,
       stdin-pipe custody, fail-closed) + `secrets vault-push` CLI +
       fake-CLI tests proving the value never enters Aperture state
-- [ ] **Slice 3**: `UserPromptSubmit` hook prevention (Layer 2) —
+- [x] **Slice 3 (shipped, v0.8.0)**: `UserPromptSubmit` hook prevention (Layer 2) —
       `secret_shaped_prompt` signal + hold decision + override via
       the existing approval queue
-- [ ] **Slice 4**: adapters 1–3 from Part 1 (vscode, roo-family,
+- [x] **Slice 4 (shipped — all 9 priority adapters)**: adapters 1–3 from Part 1 (vscode, roo-family,
       cursor-cli) + app-identity scanner
 
 ## Custody invariants (CI-tested, non-negotiable)

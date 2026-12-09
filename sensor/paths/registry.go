@@ -212,6 +212,25 @@ var KnownPaths = []Bundle{
 		},
 	},
 
+	// ── Qwen Code / Kiro / OpenHands ─────────────────────────────────
+	{
+		Slug: "qwen-code.chats", Description: "Qwen Code session JSONL (projects + legacy tmp roots)",
+		Kind: ConfigDir, Candidates: all("{home}/.qwen/projects", "{home}/.qwen/tmp"),
+	},
+	{
+		Slug: "kiro.sessions", Description: "Kiro IDE per-workspace chat sessions",
+		Kind: ConfigDir,
+		Candidates: map[OS][]string{
+			Darwin: {"{appsup}/Kiro/User/globalStorage/kiro.kiroagent/workspace-sessions"},
+			Linux:  {"{appsup}/Kiro/User/globalStorage/kiro.kiroagent/workspace-sessions", "{appsup}/kiro/User/globalStorage/kiro.kiroagent/workspace-sessions"},
+			Win32:  {"{appdata}/Kiro/User/globalStorage/kiro.kiroagent/workspace-sessions"},
+		},
+	},
+	{
+		Slug: "openhands.conversations", Description: "OpenHands V1 conversations (base_state + events)",
+		Kind: ConfigDir, Candidates: all("{home}/.openhands/conversations"),
+	},
+
 	// ── Continue / Amp / LM Studio ───────────────────────────────────
 	{
 		Slug: "continue.sessions", Description: "Continue chat sessions (per-session JSON + index)",
