@@ -35,10 +35,12 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/codex"
 	"github.com/aperture-security/aperture/sensor/sources/copilotcli"
 	"github.com/aperture-security/aperture/sensor/sources/cursor"
+	"github.com/aperture-security/aperture/sensor/sources/cursorcli"
 	"github.com/aperture-security/aperture/sensor/sources/geminicli"
 	"github.com/aperture-security/aperture/sensor/sources/goose"
 	"github.com/aperture-security/aperture/sensor/sources/opencode"
 	"github.com/aperture-security/aperture/sensor/sources/roofamily"
+	"github.com/aperture-security/aperture/sensor/sources/smalladapters"
 	"github.com/aperture-security/aperture/sensor/sources/vscode"
 	"github.com/aperture-security/aperture/sensor/sources/warp"
 	"github.com/aperture-security/aperture/sensor/sources/zed"
@@ -145,6 +147,10 @@ var adapters = []sources.Adapter{
 	chatgptdesktop.Adapter{},
 	vscode.Adapter{},
 	roofamily.Adapter{},
+	cursorcli.Adapter{},
+	smalladapters.Continue{},
+	smalladapters.Amp{},
+	smalladapters.LMStudio{},
 }
 
 func stateDir() string {
