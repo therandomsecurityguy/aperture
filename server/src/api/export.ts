@@ -19,6 +19,7 @@ import { findings, agents } from '../db/schema2.js';
 import { policyDecisions } from '../db/schema3.js';
 import { holds, accessReviews } from '../db/schema5.js';
 import { machinePosture } from '../analytics/posture.js';
+import { intParam } from './params.js';
 import type { Principal } from '../auth/auth.js';
 import { scopedEmail } from '../auth/auth.js';
 
@@ -178,7 +179,7 @@ export function exportRoutes(opts: ExportOptions): Hono {
     if (!p) return c.json({ error: 'unauthorized' }, 401);
     const ds = DATASETS[c.req.param('dataset')];
     if (!ds) return c.json({ error: 'unknown dataset' }, 404);
-    const limit = Math.min(Number(c.req.query('limit') ?? 1000), 10_000);
+    const limit = intParam(c.req.query('limit'), 1000, 1, 10_000);
     const email = ds.emailColumn ? scopedEmail(p, c.req.query('email')) : undefined;
     const rows = await ds.fetch(opts.db, email, limit);
     if ((c.req.query('format') ?? 'json') === 'csv') {
