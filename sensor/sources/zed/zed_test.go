@@ -26,7 +26,12 @@ func setupDB(t *testing.T) *sql.DB {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dbPath := paths.ExpandFor("{appsup}/Zed/threads/threads.db", paths.CurrentOS())
+	// Registry probes {localappdata} on win32, {appsup} on darwin,
+	// XDG on linux — use the same expansion per OS.
+	dbPath := paths.ExpandFor("{localappdata}/Zed/threads/threads.db", paths.CurrentOS())
+	if paths.CurrentOS() == paths.Darwin {
+		dbPath = paths.ExpandFor("{appsup}/Zed/threads/threads.db", paths.CurrentOS())
+	}
 	if paths.CurrentOS() == paths.Linux {
 		dbPath = filepath.Join(home, ".local", "share", "zed", "threads", "threads.db")
 	}
