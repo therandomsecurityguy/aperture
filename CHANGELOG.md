@@ -4,6 +4,26 @@ All notable changes are documented here. Releases are cut automatically
 every 5 commits to `main` (see `docs/RELEASES.md`); this file summarizes
 each released version.
 
+## v0.9.0 (upcoming)
+
+- Adapter coverage complete: 21 source surfaces (VS Code/Copilot Chat
+  with CRDT log replay, Roo/Cline family, Cursor CLI, Continue, Amp,
+  LM Studio, Qwen Code, Kiro, OpenHands added since v0.8.0)
+
+## v0.8.0
+
+Full secrets stack:
+
+- **Prompt-secret detection**: in-memory on-device scan (Claude Code,
+  Codex, Gemini CLI, OpenCode); only masked evidence ships;
+  `secret_in_prompt` CRITICAL finding with rotation guidance
+- **Prompt prevention**: `UserPromptSubmit` hook + `/scan-prompt`
+  endpoint — secret-shaped prompts blocked before submission
+- **Vault migration**: `secrets vault-push` (Bitwarden/1Password CLI,
+  value file → stdin only); **Bitwarden MCP verified as preferred path**
+- Windows test-fixture portability fixes (no VM needed)
+- Full live security assessment #2: NaN param crash + MCP body cap fixed
+
 ## v0.7.0
 
 Complete API contract surfaces — the plan's interface set is fully delivered:
