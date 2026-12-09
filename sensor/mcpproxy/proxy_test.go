@@ -2,28 +2,72 @@ package mcpproxy
 
 import (
 	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/aperture-security/aperture/sensor/enforce"
 )
 
-// fakeServer echoes a JSON-RPC result for any request it receives,
-// implemented as a tiny shell loop via `cat`-like behavior: we use
-// /bin/sh to read lines and emit a canned response per line.
-const fakeServerScript = `while IFS= read -r line; do printf '{"jsonrpc":"2.0","id":1,"result":{"forwarded":true}}\n'; done`
+// fakeServerBin is a compiled cross-platform helper (testdata/fake-mcp-
+// server): reads JSON-RPC lines, emits a canned result per line. Built
+// once per test binary — no /bin/sh dependency, so Windows runs too.
+var (
+	fakeServerOnce sync.Once
+	fakeServerPath string
+	fakeServerErr  error
+)
+
+func fakeServer(t *testing.T) string {
+	t.Helper()
+	fakeServerOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "aperture-fake-mcp")
+		if err != nil {
+			fakeServerErr = err
+			return
+		}
+		bin := filepath.Join(dir, "fake-mcp-server")
+		if runtime.GOOS == "windows" {
+			bin += ".exe"
+		}
+		out, err := exec.Command("go", "build", "-o", bin, "./testdata/fake-mcp-server").CombinedOutput()
+		if err != nil {
+			fakeServerErr = err
+			t.Logf("build fake server: %s", out)
+			return
+		}
+		fakeServerPath = bin
+	})
+	if fakeServerErr != nil {
+		t.Fatal(fakeServerErr)
+	}
+	return fakeServerPath
+}
 
 func runProxy(t *testing.T, p *Proxy, input string) string {
 	t.Helper()
+	return runProxyResponse(t, p, input, "")
+}
+
+func runProxyResponse(t *testing.T, p *Proxy, input, response string) string {
+	t.Helper()
+	bin := fakeServer(t)
+	if response != "" {
+		t.Setenv("FAKE_MCP_RESPONSE", response)
+	}
 	var out bytes.Buffer
 	done := make(chan error, 1)
 	go func() {
-		done <- p.Run(strings.NewReader(input), &out, "/bin/sh", []string{"-c", fakeServerScript})
+		done <- p.Run(strings.NewReader(input), &out, bin, nil)
 	}()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("proxy did not terminate")
 	}
 	return out.String()

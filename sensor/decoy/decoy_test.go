@@ -3,6 +3,7 @@ package decoy
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -31,8 +32,10 @@ func TestPlantAndStateRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := os.Stat(path)
-	if err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("canary must be 0600: %v", err)
+	// Unix mode bits are meaningless on Windows (ACLs govern access);
+	// assert 0600 only where the bits are real.
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
+		t.Fatalf("canary must be 0600 on unix: %v", err)
 	}
 	statePath := filepath.Join(dir, "state", "decoys.json")
 	if err := s.Save(statePath); err != nil {

@@ -24,7 +24,12 @@ func TestAgentConversations(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dbPath := paths.ExpandFor("{appsup}/dev.warp.Warp-Stable/warp.sqlite", paths.CurrentOS())
+	// Use the registry's own expansion so the fixture lands where the
+	// adapter probes on every OS (Warp win32 candidate is localappdata).
+	dbPath := paths.ExpandFor("{localappdata}/warp/warp.sqlite", paths.CurrentOS())
+	if paths.CurrentOS() == paths.Darwin {
+		dbPath = paths.ExpandFor("{appsup}/dev.warp.Warp-Stable/warp.sqlite", paths.CurrentOS())
+	}
 	if paths.CurrentOS() == paths.Linux {
 		dbPath = filepath.Join(home, ".config", "warp", "warp.sqlite")
 	}
