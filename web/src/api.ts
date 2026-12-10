@@ -82,6 +82,56 @@ export interface HoldRow {
   expiresAt: string | null;
 }
 
+export interface ActionRow {
+  id: string;
+  sessionId: string;
+  ts: string;
+  toolName: string;
+  kind: string;
+  toolClass: string;
+  input: string | null;
+  targetHost: string | null;
+  agentId: string;
+  riskSignals: string[] | null;
+}
+
+export interface ReviewRow {
+  id: string;
+  agentId: string;
+  ownerEmail: string;
+  periodStart: string;
+  periodEnd: string;
+  status: string;
+  scopeSnapshot: { hosts?: string[]; mcpServers?: string[]; toolClasses?: string[] };
+}
+
+export interface DecoyRow {
+  id: string;
+  machineId: string;
+  path: string;
+  pattern: string;
+  plantedAt: string;
+  touchedAt: string | null;
+  active: boolean;
+}
+
+export interface SpendRow {
+  provider: string;
+  day: string;
+  model: string | null;
+  lineItem: string | null;
+  costUsd: number;
+}
+
+export interface ReconRow {
+  provider: string;
+  day: string;
+  billedCostUsd: number;
+  billedTokens: number;
+  deviceTokens: number;
+  coverage: number | null;
+}
+
 const TOKEN_KEY = 'aperture.token';
 
 export function getToken(): string {
@@ -123,4 +173,15 @@ export const api = {
     post<{ ok: boolean }>(`/api/v1/holds/${id}/decide`, { decision }),
   decideFinding: (id: string, action: 'acknowledge' | 'resolve' | 'ignore') =>
     post<{ ok: boolean }>(`/api/v1/findings/${id}/${action}`, {}),
+  sessions: (limit = 100) => get<{ sessions: SessionRow[] }>(`/api/v1/sessions?limit=${limit}`),
+  actions: (cls?: string, limit = 100) =>
+    get<{ actions: ActionRow[] }>(`/api/v1/actions?limit=${limit}${cls ? `&class=${cls}` : ''}`),
+  reviews: (status?: string) =>
+    get<{ reviews: ReviewRow[] }>(`/api/v1/reviews${status ? `?status=${status}` : ''}`),
+  attestReview: (id: string, decision: 'attest' | 'revoke') =>
+    post<{ ok: boolean }>(`/api/v1/reviews/${id}/attest`, { decision }),
+  decoys: () => get<{ decoys: DecoyRow[] }>('/api/v1/decoys'),
+  spend: (days = 30) => get<{ byProvider: Record<string, number>; rows: SpendRow[] }>(`/api/v1/providers/spend?days=${days}`),
+  reconciliation: (days = 7) => get<{ rows: ReconRow[] }>(`/api/v1/providers/reconciliation?days=${days}`),
+  exportUrl: (dataset: string, format: 'csv' | 'json') => `/api/v1/export/${dataset}?format=${format}`,
 };
