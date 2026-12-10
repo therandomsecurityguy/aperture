@@ -142,6 +142,17 @@ export const SecretExposureSchema = z.object({
 });
 export type SecretExposure = z.infer<typeof SecretExposureSchema>;
 
+/** App account observation — IDENTITY metadata only (which account an
+ * AI app is signed into). Never tokens or secret material. */
+export const AppAccountSchema = z.object({
+  app: z.string().min(1).max(100),
+  accountEmail: z.string().email().max(200),
+  plan: z.string().max(50).optional(),
+  orgId: z.string().max(200).optional(),
+  source: z.string().max(1024),
+});
+export type AppAccount = z.infer<typeof AppAccountSchema>;
+
 /** Installed-tool observation (presence metadata only). */
 export const InventoryItemSchema = z.object({
   toolSlug: z.string().min(1).max(100),
@@ -193,5 +204,6 @@ export const IngestBatchSchema = z.object({
   inventory: z.array(InventoryItemSchema).max(500).optional(),
   hooks: z.array(HookObservationSchema).max(100).optional(),
   skills: z.array(SkillObservationSchema).max(200).optional(),
+  appAccounts: z.array(AppAccountSchema).max(50).optional(),
 });
 export type IngestBatch = z.infer<typeof IngestBatchSchema>;
