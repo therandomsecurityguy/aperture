@@ -1,0 +1,198 @@
+/**
+ * Additional dashboard pages — wiring the existing, tested API surface
+ * into the SPA: sessions/actions browser, governance (reviews, decoys),
+ * billing (spend + reconciliation), exports. Pure frontend; no new
+ * backend endpoints.
+ */
+import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { api, getToken } from './api.js';
+import type { SessionRow, ActionRow, ReviewRow, DecoyRow, SpendRow, ReconRow } from './api.js';
+import { useData } from './hooks.js';
+
+function downloadUrl(url: string): void {
+  // Export endpoints are bearer-gated; fetch with the token and save.
+  void fetch(url, { headers: { Authorization: `Bearer ${getToken()}` } })
+    .then((r) => r.blob())
+    .then((b) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = url.split('/').pop()?.split('?')[0] ?? 'export';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+}
+
+export function ExportButton({ dataset }: { dataset: string }): ReactNode {
+  return (
+    <span style={{ marginLeft: '1rem' }}>
+      <button onClick={() => downloadUrl(api.exportUrl(dataset, 'csv'))}>⤓ csv</button>{' '}
+      <button onClick={() => downloadUrl(api.exportUrl(dataset, 'json'))}>⤓ json</button>
+    </span>
+  );
+}
+
+export function Sessions(): ReactNode {
+  const { data } = useData(() => api.sessions(200));
+  const [selected, setSelected] = useState<SessionRow | undefined>(undefined);
+  const actions = useData(
+    () => (selected ? api.actions(undefined, 500) : Promise.resolve({ actions: [] as ActionRow[] })),
+    [selected?.id],
+  );
+  if (selected) {
+    const mine = (actions.data?.actions ?? []).filter((a) => a.sessionId === selected.id);
+    return (
+      <>
+        <h1><a onClick={() => setSelected(undefined)}>sessions</a> / {selected.externalSessionId}</h1>
+        <p className="muted">{selected.toolSlug} · {selected.agentId} · {selected.userEmail} · {selected.hostname}</p>
+        <h2>Action timeline ({mine.length})</h2>
+        <table>
+          <thead><tr><th>ts</th><th>tool</th><th>class</th><th>input</th><th>signals</th></tr></thead>
+          <tbody>
+            {mine.map((a) => (
+              <tr key={a.id}>
+                <td>{a.ts}</td><td>{a.toolName}</td>
+                <td className={a.toolClass === 'dangerous' || a.toolClass === 'destructive' ? 'sev-high' : 'muted'}>{a.toolClass}</td>
+                <td>{(a.input ?? '').slice(0, 100)}</td>
+                <td>{(a.riskSignals ?? []).map((s) => <span className="pill" key={s}>{s}</span>)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </>
+    );
+  }
+  return (
+    <>
+      <h1>Sessions <ExportButton dataset="sessions" /></h1>
+      <table>
+        <thead><tr><th>started</th><th>tool</th><th>agent</th><th>user</th><th>machine</th></tr></thead>
+        <tbody>
+          {(data?.sessions ?? []).map((s) => (
+            <tr key={s.id}>
+              <td>{s.startedAt}</td>
+              <td><a onClick={() => setSelected(s)}>{s.toolSlug}</a></td>
+              <td>{s.agentId}</td><td>{s.userEmail}</td><td>{s.hostname}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+export function Actions(): ReactNode {
+  const [cls, setCls] = useState<string>('');
+  const { data } = useData(() => api.actions(cls || undefined, 200), [cls]);
+  const classes = ['', 'read', 'write', 'destructive', 'sensitive', 'dangerous'];
+  return (
+    <>
+      <h1>Actions <ExportButton dataset="actions" /></h1>
+      <p>
+        {classes.map((c) => (
+          <button key={c} onClick={() => setCls(c)} style={cls === c ? { borderColor: 'var(--accent)' } : {}}>
+            {c || 'all'}
+          </button>
+        ))}
+      </p>
+      <table>
+        <thead><tr><th>ts</th><th>tool</th><th>class</th><th>input</th><th>agent</th><th>signals</th></tr></thead>
+        <tbody>
+          {(data?.actions ?? []).map((a) => (
+            <tr key={a.id}>
+              <td>{a.ts}</td><td>{a.toolName}</td>
+              <td className={a.toolClass === 'dangerous' || a.toolClass === 'destructive' ? 'sev-high' : 'muted'}>{a.toolClass}</td>
+              <td>{(a.input ?? '').slice(0, 90)}</td><td>{a.agentId}</td>
+              <td>{(a.riskSignals ?? []).map((s) => <span className="pill" key={s}>{s}</span>)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+export function Governance(): ReactNode {
+  const reviews = useData(() => api.reviews('pending'));
+  const decoys = useData(() => api.decoys());
+  const attest = async (r: ReviewRow, decision: 'attest' | 'revoke'): Promise<void> => {
+    await api.attestReview(r.id, decision);
+    reviews.reload();
+  };
+  return (
+    <>
+      <h1>Governance</h1>
+      <h2>Access reviews — pending ({reviews.data?.reviews.length ?? 0}) <ExportButton dataset="access_reviews" /></h2>
+      <table>
+        <thead><tr><th>agent</th><th>owner</th><th>period</th><th>scope</th><th>decide</th></tr></thead>
+        <tbody>
+          {(reviews.data?.reviews ?? []).map((r) => (
+            <tr key={r.id}>
+              <td>{r.agentId}</td><td>{r.ownerEmail}</td>
+              <td>{r.periodStart.slice(0, 10)} → {r.periodEnd.slice(0, 10)}</td>
+              <td>{(r.scopeSnapshot.hosts ?? []).length} hosts · {(r.scopeSnapshot.mcpServers ?? []).length} mcp</td>
+              <td>
+                <button onClick={() => void attest(r, 'attest')}>attest</button>{' '}
+                <button onClick={() => void attest(r, 'revoke')}>revoke</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h2>Decoy credentials ({decoys.data?.decoys.length ?? 0})</h2>
+      <table>
+        <thead><tr><th>path</th><th>machine</th><th>pattern</th><th>planted</th><th>touched</th></tr></thead>
+        <tbody>
+          {(decoys.data?.decoys ?? []).map((d: DecoyRow) => (
+            <tr key={d.id}>
+              <td>{d.path}</td><td>{d.machineId}</td><td>{d.pattern}</td>
+              <td>{d.plantedAt.slice(0, 10)}</td>
+              <td className={d.touchedAt ? 'sev-critical' : 'muted'}>{d.touchedAt ?? 'never'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+export function Billing(): ReactNode {
+  const spend = useData(() => api.spend(30));
+  const recon = useData(() => api.reconciliation(7));
+  return (
+    <>
+      <h1>Billing</h1>
+      <p className="muted">Billed spend is a separate plane from device estimates — compared, never summed.</p>
+      <div className="kpis">
+        {Object.entries(spend.data?.byProvider ?? {}).map(([p, usd]) => (
+          <div className="kpi" key={p}><b>${usd.toFixed(2)}</b><span>{p} (30d)</span></div>
+        ))}
+      </div>
+      <h2>Reconciliation — device coverage of billed tokens (7d)</h2>
+      <table>
+        <thead><tr><th>provider</th><th>day</th><th>billed $</th><th>billed tokens</th><th>device tokens</th><th>coverage</th></tr></thead>
+        <tbody>
+          {(recon.data?.rows ?? []).map((r: ReconRow, i) => (
+            <tr key={i}>
+              <td>{r.provider}</td><td>{r.day}</td><td>${r.billedCostUsd.toFixed(2)}</td>
+              <td>{r.billedTokens.toLocaleString()}</td><td>{r.deviceTokens.toLocaleString()}</td>
+              <td>{r.coverage === null ? '—' : `${Math.round(r.coverage * 100)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h2>Daily spend</h2>
+      <table>
+        <thead><tr><th>day</th><th>provider</th><th>model / line</th><th>cost</th></tr></thead>
+        <tbody>
+          {(spend.data?.rows ?? []).slice(0, 100).map((r: SpendRow, i) => (
+            <tr key={i}>
+              <td>{r.day}</td><td>{r.provider}</td><td>{r.model ?? r.lineItem ?? '—'}</td>
+              <td>${r.costUsd.toFixed(4)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

@@ -1,26 +1,11 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { api, getToken, setToken } from './api.js';
 import type { FindingRow, AgentRow, Agent360, MachineRow, PostureMachine, Projection, HoldRow } from './api.js';
+import { useData } from './hooks.js';
+import { Sessions, Actions, Governance, Billing, ExportButton } from './pages.js';
 
-type Page = 'overview' | 'findings' | 'agents' | 'machines' | 'posture' | 'policy' | 'holds';
-
-function useData<T>(fn: () => Promise<T>, deps: unknown[] = []): { data: T | undefined; error: string | undefined; reload: () => void } {
-  const [data, setData] = useState<T | undefined>(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [tick, setTick] = useState(0);
-  const reload = useCallback(() => setTick((t) => t + 1), []);
-  useEffect(() => {
-    let live = true;
-    fn().then(
-      (d) => { if (live) { setData(d); setError(undefined); } },
-      (e: unknown) => { if (live) setError(e instanceof Error ? e.message : String(e)); },
-    );
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, tick]);
-  return { data, error, reload };
-}
+type Page = 'overview' | 'sessions' | 'actions' | 'findings' | 'agents' | 'machines' | 'posture' | 'policy' | 'holds' | 'governance' | 'billing';
 
 function Login({ onOk }: { onOk: () => void }): ReactNode {
   const [token, setTok] = useState('');
@@ -84,20 +69,29 @@ function Overview(): ReactNode {
 }
 
 function Findings(): ReactNode {
+  const [sev, setSev] = useState<string>('');
   const { data, error, reload } = useData(() => api.findings());
   const act = async (f: FindingRow, action: 'acknowledge' | 'resolve' | 'ignore'): Promise<void> => {
     await api.decideFinding(f.id, action);
     reload();
   };
   if (error) return <div className="error">{error}</div>;
+  const rows = (data?.findings ?? []).filter((f) => !sev || f.severity === sev);
   return (
     <>
-      <h1>Findings</h1>
+      <h1>Findings <ExportButton dataset="findings" /></h1>
       <p className="muted">Leads for a human, not proof. Every decision is audit-logged.</p>
+      <p>
+        {['', 'critical', 'high', 'warn', 'info'].map((s) => (
+          <button key={s} onClick={() => setSev(s)} style={sev === s ? { borderColor: 'var(--accent)' } : {}}>
+            {s || 'all'}
+          </button>
+        ))}
+      </p>
       <table>
         <thead><tr><th>severity</th><th>rule</th><th>status</th><th>title</th><th>×</th><th>actions</th></tr></thead>
         <tbody>
-          {(data?.findings ?? []).map((f) => (
+          {rows.map((f) => (
             <tr key={f.id}>
               <td className={`sev-${f.severity}`}>{f.severity}</td>
               <td>{f.rule}</td><td>{f.status}</td><td>{f.title}</td><td>{f.occurrenceCount}</td>
@@ -267,12 +261,16 @@ function Holds(): ReactNode {
 
 const PAGES: { id: Page; label: string; el: () => ReactNode }[] = [
   { id: 'overview', label: 'overview', el: Overview },
+  { id: 'sessions', label: 'sessions', el: Sessions },
+  { id: 'actions', label: 'actions', el: Actions },
   { id: 'findings', label: 'findings', el: Findings },
   { id: 'agents', label: 'agents', el: Agents },
   { id: 'machines', label: 'machines', el: Machines },
   { id: 'posture', label: 'posture', el: Posture },
   { id: 'policy', label: 'policy', el: Policy },
   { id: 'holds', label: 'holds', el: Holds },
+  { id: 'governance', label: 'governance', el: Governance },
+  { id: 'billing', label: 'billing', el: Billing },
 ];
 
 function readFragmentToken(): string {
