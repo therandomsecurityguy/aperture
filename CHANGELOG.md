@@ -4,11 +4,19 @@ All notable changes are documented here. Releases are cut automatically
 every 5 commits to `main` (see `docs/RELEASES.md`); this file summarizes
 each released version.
 
-## v0.9.0 (upcoming)
+## v0.9.0
 
 - Adapter coverage complete: 21 source surfaces (VS Code/Copilot Chat
   with CRDT log replay, Roo/Cline family, Cursor CLI, Continue, Amp,
   LM Studio, Qwen Code, Kiro, OpenHands added since v0.8.0)
+- App-identity scanner: signed-in accounts per app (Cursor, Codex,
+  Gemini, Qwen — identity metadata only, never tokens) +
+  `personal_account` finding when an app login differs from the
+  machine owner
+- Dashboard wire-up: SPA grows 7 → 11 pages — sessions browser with
+  action-timeline drilldown, actions class filter, governance
+  (reviews attest/revoke + decoy ledger), billing (spend +
+  reconciliation), findings severity filter, CSV/JSON exports
 
 ## v0.8.0
 
