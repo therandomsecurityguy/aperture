@@ -21,7 +21,7 @@ import (
 
 type Continue struct{}
 
-func (Continue) Slug() string { return "continue" }
+func (Continue) Slug() string   { return "continue" }
 func (Continue) Discover() bool { return paths.Resolve("continue.sessions") != "" }
 
 func (Continue) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
@@ -96,7 +96,7 @@ func (Continue) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
 
 type Amp struct{}
 
-func (Amp) Slug() string { return "amp" }
+func (Amp) Slug() string   { return "amp" }
 func (Amp) Discover() bool { return paths.Resolve("amp.threads") != "" }
 
 func (Amp) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
@@ -179,7 +179,7 @@ func (Amp) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
 
 type LMStudio struct{}
 
-func (LMStudio) Slug() string { return "lmstudio" }
+func (LMStudio) Slug() string   { return "lmstudio" }
 func (LMStudio) Discover() bool { return paths.Resolve("lmstudio.conversations") != "" }
 
 func (LMStudio) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
