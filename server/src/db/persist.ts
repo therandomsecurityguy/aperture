@@ -128,6 +128,18 @@ export async function persistBatch(db: Db, batch: IngestBatch): Promise<PersistS
     stats.skills++;
   }
 
+  for (const a of batch.appAccounts ?? []) {
+    const { appAccounts } = await import('./schema8.js');
+    const id = hashId('acct', machineId, a.app, a.accountEmail);
+    await db.insert(appAccounts).values({
+      id, machineId, app: a.app, accountEmail: a.accountEmail,
+      plan: a.plan, orgId: a.orgId, source: a.source,
+    }).onConflictDoUpdate({
+      target: appAccounts.id,
+      set: { lastSeenAt: sql`now()`, plan: a.plan },
+    });
+  }
+
   return stats;
 }
 

@@ -122,6 +122,15 @@ type SkillObservation struct {
 	Description string `json:"description,omitempty"`
 }
 
+// AppAccount is identity metadata for an app's signed-in account.
+type AppAccount struct {
+	App          string `json:"app"`
+	AccountEmail string `json:"accountEmail"`
+	Plan         string `json:"plan,omitempty"`
+	OrgID        string `json:"orgId,omitempty"`
+	Source       string `json:"source"`
+}
+
 // IngestBatch is one sensor push. Transport is additionally ML-KEM sealed.
 type IngestBatch struct {
 	BatchID         string                 `json:"batchId"`
@@ -134,6 +143,7 @@ type IngestBatch struct {
 	Inventory       []InventoryItem        `json:"inventory,omitempty"`
 	Hooks           []HookObservation      `json:"hooks,omitempty"`
 	Skills          []SkillObservation     `json:"skills,omitempty"`
+	AppAccounts     []AppAccount           `json:"appAccounts,omitempty"`
 }
 
 var (
@@ -229,6 +239,14 @@ func Validate(b *IngestBatch) error {
 		}
 		if s.Kind != "skill" && s.Kind != "command" {
 			return fmt.Errorf("skills[%d]: kind must be skill|command", i)
+		}
+	}
+	if len(b.AppAccounts) > 50 {
+		return fmt.Errorf("appAccounts: max 50")
+	}
+	for i, a := range b.AppAccounts {
+		if a.App == "" || !strings.Contains(a.AccountEmail, "@") || a.Source == "" {
+			return fmt.Errorf("appAccounts[%d]: app/email/source required", i)
 		}
 	}
 	return nil

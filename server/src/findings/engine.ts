@@ -246,6 +246,28 @@ export async function runDetections(db: Db): Promise<UpsertStats> {
     });
   }
 
+  // personal_account: an app signed into an email that differs from the
+  // machine's dominant collector identity. Corporate-domain policy is
+  // config (APERTURE_CORPORATE_DOMAINS); without it, any mismatch from
+  // the machine owner is flagged for review.
+  const { appAccounts } = await import('../db/schema8.js');
+  const { machines } = await import('../db/schema.js');
+  const machineRows = await db.select().from(machines).limit(1000);
+  const ownerByMachine = new Map(machineRows.map((m) => [m.machineId, m.userEmail]));
+  for (const acct of await db.select().from(appAccounts).limit(1000)) {
+    const owner = ownerByMachine.get(acct.machineId);
+    if (!owner || acct.accountEmail.toLowerCase() === owner.toLowerCase()) continue;
+    await raise({
+      rule: 'personal_account',
+      severity: 'warn',
+      anchor: acct.id,
+      machineId: acct.machineId,
+      ownerEmail: owner,
+      title: `${acct.app} signed into ${acct.accountEmail} — not the machine owner (${owner})`,
+      evidence: { app: acct.app, accountEmail: acct.accountEmail, machineOwner: owner, plan: acct.plan },
+    });
+  }
+
   return stats;
 }
 

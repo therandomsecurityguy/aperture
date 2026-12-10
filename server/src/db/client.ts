@@ -16,8 +16,9 @@ import * as schema4 from './schema4.js';
 import * as schema5 from './schema5.js';
 import * as schema6 from './schema6.js';
 import * as schema7 from './schema7.js';
+import * as schema8 from './schema8.js';
 
-const allSchema = { ...schema, ...schema2, ...schema3, ...schema4, ...schema5, ...schema6, ...schema7 };
+const allSchema = { ...schema, ...schema2, ...schema3, ...schema4, ...schema5, ...schema6, ...schema7, ...schema8 };
 
 export type Db = ReturnType<typeof drizzle<typeof allSchema>>;
 
