@@ -71,6 +71,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/openclaw"
 	"github.com/aperture-security/aperture/sensor/sources/opencode"
 	"github.com/aperture-security/aperture/sensor/sources/openinterpreter"
+	"github.com/aperture-security/aperture/sensor/sources/paseo"
 	"github.com/aperture-security/aperture/sensor/sources/pi"
 	"github.com/aperture-security/aperture/sensor/sources/qoder"
 	"github.com/aperture-security/aperture/sensor/sources/reasonix"
@@ -250,6 +251,7 @@ var adapters = []sources.Adapter{
 	lettacode.Adapter{},
 	reasonix.Adapter{},
 	deepseekharness.Adapter{},
+	paseo.Adapter{},
 	mimocode.Adapter{},
 	tau.Adapter{},
 	qoder.Adapter{},

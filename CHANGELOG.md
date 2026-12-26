@@ -961,6 +961,42 @@ each released version.
   pre-action coverage (55 surfaces, 55 parser-backed forensic, 46 live-capable,
   46 pre-action)
 
+- Paseo endpoint depth: added Paseo (`paseo`) local forensic adapter and live
+  directory-plugin hook adapter. Reads `<PASEO_HOME>/paseo.db` (`PASEO_HOME`
+  blank counts as unset, non-blank values expand `~/` and resolve relative
+  paths, default `~/.paseo` on every platform) via bounded WAL-safe snapshots
+  with symlink/non-regular refusal. Parses agent records, root and
+  provider-subagent timeline scopes/rows, and normalized tool-call details
+  (shell/read/edit/write/search/fetch/sub_agent/worktree_setup/plan/plain_text/
+  unknown and MCP identities) with native call IDs, explicit shell exit codes,
+  `[exit code: N]` fallback, failed/canceled exit 1, explicit search/fetch
+  durations, running call-only actions, and worktree command expansion.
+  Prompt-secret scanning is limited to root human `user_message` rows (rejected
+  prompts skipped, leading `<system-reminder>` wrappers stripped; subagent
+  scopes, delegated child agents, agent messages projected to tool calls,
+  `providerPromptText`, images, assistant/reasoning text, tool contents/outputs,
+  and raw DB payloads excluded); streamed assistant/reasoning `timeline_text`
+  is never decoded. Rewind-retired rows are audited as recorded. No raw token
+  counters exist in Paseo's store (display metrics are ignored), so sessions
+  emit one zero-token `session_rollup` with provider/model and total tool-call
+  count; subagent scopes and delegated agents carry `SubAgentId`/
+  `ParentSessionId`; diagnostics stay content-free. Live user-scope hooks write
+  `<PASEO_HOME>/hooks/aperture-policy/` (`paseo-plugin.json` plus marker-
+  identified `index.server.ts`) and a marker-managed `aperture-policy`
+  directory-plugin entry in `<PASEO_HOME>/config.json` (sets `pluginsEnabled`,
+  preserves foreign config/plugins, creates one-time backup, refuses malformed
+  config/conflicts/foreign or symlinked artifacts; daemon restart required).
+  The required plugin declares Paseo `>=0.22.4` and gates Paseo workspace/
+  terminal commands (`command.run.before`, `terminal.create.before`) fail-closed
+  on v0.22.4 and current main; on current main `agent.permission.before` gates
+  tool/other permission requests fail-closed and `agent.message.before` scans
+  direct/queued human prompts fail-open on outage by design, while v0.22.4 uses
+  the legacy `agent.permission_requested` + SDK response fallback and has no
+  prompt gate. Underlying agent CLI tool calls are not intercepted by Paseo
+  hooks; no managed scope is invented; Windows paths unverified. Paseo now
+  declares parser-backed + live + pre-action coverage (56 surfaces, 56
+  parser-backed forensic, 47 live-capable, 47 pre-action)
+
 ## v0.13.0
 
 - Operational readiness doctor: validates tokens, ports, keypairs, Postgres

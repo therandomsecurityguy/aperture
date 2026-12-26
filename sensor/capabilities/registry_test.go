@@ -63,23 +63,23 @@ func TestRegistryIsConsistent(t *testing.T) {
 	}
 	for _, want := range []string{
 		"claude-code", "codex", "gemini-cli", "opencode", "cursor", "cursor-cli", "copilot-cli", "vscode",
-		"qwen-code", "windsurf", "cline", "cline-standalone", "kimi-code", "pi", "openclaw", "goose", "factory-droid", "kiro", "openhands", "amp", "kilo", "crush", "auggie", "devin-cli", "junie", "grok-build", "antigravity", "muse-code", "hermes", "zcode", "vibe", "codebuddy", "codewhale", "trae", "jcode", "minimax-code", "iflow-cli", "freehand", "tau", "open-interpreter", "mimo-code", "letta-code", "reasonix", "deepseek-harness", "qoder", "omp",
+		"qwen-code", "windsurf", "cline", "cline-standalone", "kimi-code", "pi", "openclaw", "goose", "factory-droid", "kiro", "openhands", "amp", "kilo", "crush", "auggie", "devin-cli", "junie", "grok-build", "antigravity", "muse-code", "hermes", "zcode", "vibe", "codebuddy", "codewhale", "trae", "jcode", "minimax-code", "iflow-cli", "freehand", "tau", "open-interpreter", "mimo-code", "letta-code", "reasonix", "deepseek-harness", "paseo", "qoder", "omp",
 	} {
 		if !live[want] {
 			t.Fatalf("%s must declare live capture", want)
 		}
 	}
-	if len(live) != 46 {
-		t.Fatalf("expected forty-six live-capable agents, got %d", len(live))
+	if len(live) != 47 {
+		t.Fatalf("expected forty-seven live-capable agents, got %d", len(live))
 	}
 	if managed != 8 {
 		t.Fatalf("expected eight managed-capable agents, got %d", managed)
 	}
-	if preAction != 46 {
-		t.Fatalf("expected forty-six pre-action agents, got %d", preAction)
+	if preAction != 47 {
+		t.Fatalf("expected forty-seven pre-action agents, got %d", preAction)
 	}
-	if forensic < 55 {
-		t.Fatalf("expected at least 55 forensic surfaces, got %d", forensic)
+	if forensic < 56 {
+		t.Fatalf("expected at least 56 forensic surfaces, got %d", forensic)
 	}
 }
 
@@ -102,7 +102,7 @@ func TestLookupReturnsDefensiveCopy(t *testing.T) {
 
 func TestSummaryAndLabels(t *testing.T) {
 	sum := Summarize()
-	if sum.Surfaces != len(All()) || sum.Live != 46 || sum.Managed != 8 || sum.PreAction != 46 {
+	if sum.Surfaces != len(All()) || sum.Live != 47 || sum.Managed != 8 || sum.PreAction != 47 {
 		t.Fatalf("summary mismatch: %+v", sum)
 	}
 	codex, _ := Lookup("codex")
