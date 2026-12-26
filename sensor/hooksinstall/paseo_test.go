@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -122,13 +123,15 @@ func TestPaseoAdapterLifecycleAndRefusals(t *testing.T) {
 	if string(backup) != seed {
 		t.Fatalf("paseo backup did not preserve original config: %s", backup)
 	}
-	for _, file := range []string{configPath, serverPath, manifestPath} {
-		info, err := os.Lstat(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if info.Mode().Perm() != 0o600 {
-			t.Fatalf("paseo file %s mode=%o want 600", file, info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		for _, file := range []string{configPath, serverPath, manifestPath} {
+			info, err := os.Lstat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o600 {
+				t.Fatalf("paseo file %s mode=%o want 600", file, info.Mode().Perm())
+			}
 		}
 	}
 	status, err := adapter.Status(dir, opts)
