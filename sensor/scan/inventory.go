@@ -38,6 +38,7 @@ var knownBinaries = map[string]string{
 	"letta-code":       "letta",
 	"reasonix":         "reasonix",
 	"deepseek-harness": "dsh",
+	"paseo":            "paseo",
 	"qoder":            "qoder",
 	"omp":              "omp",
 }

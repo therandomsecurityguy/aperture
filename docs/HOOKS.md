@@ -96,6 +96,7 @@ modification. The first install preserves the preexisting config as
 | `letta` | `~/.letta/settings.json` (absolute `LETTA_CONFIG_DIR` honored; relative path rejected by host) | `PreToolUse`, `UserPromptSubmit` | no | Marker-identified command hooks in user `settings.json`; upstream marks harness hooks deprecated (replacement Mods are not used: they fail open on handler errors and lack this synchronous prompt-submission gate); preserves foreign settings/hooks and creates a one-time `<settings>.aperture.bak`; refuses malformed JSON, non-object `hooks`, non-array `PreToolUse`/`UserPromptSubmit` values, or symlinked/non-regular files. `PreToolUse` sets matcher `*`, timeout 10000 ms, quiet true, extracts command strings or arrays (`-lc` reduced), `cmd` forms, `file_path`/`file_paths` targets and `ApplyPatch` file paths, posts to `/decide`, exits silently 0 on allow, writes deny/hold/unreachable reason to stderr and exits 2 (script/endpoint errors fail closed), while host timeout/crash/non-2 hook errors fail open; `UserPromptSubmit` posts visible prompt text to `/scan-prompt`, writes credential-shape patterns plus vault-push guidance to stderr without echoing the prompt and exits 2, and fails open on endpoint outage/errors by design; project `.letta/settings.json` and `settings.local.json` require workspace trust and are not modified, but project `hooks.disabled: true` disables hooks; no managed scope is invented |
 | `reasonix` | `<Reasonix home>/settings.json` (default `~/.reasonix/settings.json`; Windows `%APPDATA%/reasonix` with `%USERPROFILE%/AppData/Roaming/reasonix` fallback; expanded/absolute `REASONIX_HOME` override; `REASONIX_STATE_HOME` moves session state only) | `PreToolUse`, `UserPromptSubmit` | no | Upstream archived/discontinued (final v2.61.0, 2026-11-12). Marker-identified flat command hooks (`match`, `command`, `description`, `timeout`) in user `settings.json`; preserves foreign settings/hooks and creates a one-time `<settings>.aperture.bak`; refuses malformed JSON, non-object `hooks`, non-array `PreToolUse`/`UserPromptSubmit` values, or symlinked/non-regular files. `PreToolUse` sets `match: "*"` and timeout 5000 ms; marker-identified shell-safe base64-wrapped inline Python works in POSIX `sh` and Windows `cmd.exe`; reads `toolName`/`toolArgs` command strings or arrays (`-lc` reduced), `cmd` forms, and `path`/`file_paths`/`edits` targets, posts to `/decide`, exits silently 0 on allow, writes deny/hold/unreachable reasons to stderr and exits 2 (script/endpoint errors fail closed). Reasonix blocks on exit 2 for gating events and treats timeouts/spawn errors as blocking on gating events, while other non-2 exits including shell exit 127 (missing python/script) warn/pass. `UserPromptSubmit` posts prompt text to `/scan-prompt`, writes credential-shape patterns plus vault-push guidance to stderr without echoing the prompt and exits 2, and fails open on endpoint outage/errors by design. Project `.reasonix/settings.json` hooks require `reasonix trust` and are not modified; no managed scope is invented |
 | `dsh` | `<DSH_HOME>/cordis.patch.yml` (default `~/.dsh/cordis.patch.yml`; `DSH_HOME` trimmed/tilde-expanded/relative-absolute) + `<DSH_HOME>/hooks/aperture-policy.mjs` | `tools/pre-execute`, `agent/pre-step` | no | Local Cordis ESM plugin loaded through a marker-managed `insert` row in the home patch (applies across profiles); preserves foreign YAML/comments/`!!js` expressions and creates one-time backups; refuses malformed YAML, non-array top-level patches, non-mapping patch entries, non-array insert values, conflicting `aperture-policy` rows/names, foreign plugin files, or symlinked/non-regular files/directories. Native plugin registers `tools/pre-execute` (PreToolUse) and `agent/pre-step` (UserPromptSubmit): `tools/pre-execute` extracts bash/pwsh/shell command strings or argv (`-c` reduced), `cmd` forms, and `path`/`file_paths`/`edits`/apply_patch targets, posts to `/decide`, delegates on allow, and returns `{kind:"deny",reason}` on deny/hold/unreachable (`hold` includes STEP_UP guidance; script/endpoint errors fail closed); host-level plugin load/missing-file/loader errors may leave the gate inactive (fail open; no host fail-closed switch is documented). `agent/pre-step` scans only direct human user messages (`source.kind:"user"`, text blocks only) via `/scan-prompt`, returns `{kind:"reject"}` on credential-shaped content without echoing it, and fails open on outage/errors by design. Profile patches, `--patch` overlays, and project configs are not modified |
+| `paseo` | `<PASEO_HOME>/config.json` + `<PASEO_HOME>/hooks/aperture-policy/` (default `~/.paseo`; `PASEO_HOME` blank counts as unset, non-blank values expand `~/` and resolve relative paths) | `command.run.before`, `terminal.create.before`, `agent.permission.before`, `agent.message.before` (current main; v0.22.4 uses legacy `agent.permission_requested` and has no message hook) | no | Writes local Paseo directory plugin `<PASEO_HOME>/hooks/aperture-policy/{paseo-plugin.json,index.server.ts}` and a marker-managed `aperture-policy` directory-plugin entry in `<PASEO_HOME>/config.json`; sets `pluginsEnabled: true`, preserves foreign config/plugin entries, and creates one-time `config.json.aperture.bak`; refuses malformed JSON, unsupported version, non-object `plugins`/entries, conflicting `aperture-policy` entries, unexpected/foreign plugin files, or symlinked/non-regular files/directories. Restart the Paseo daemon to load the config source entry. Plugin requires Paseo `>=0.22.4`. `command.run.before` and `terminal.create.before` are waiting hooks (present in v0.22.4 and current main): they post Paseo workspace setup/teardown/port commands and terminal commands to `/decide` and throw on deny/hold/unreachable/errors so the operation fails closed; required-plugin load/crash failures stop the daemon. On current main, `agent.permission.before` is a decision hook for `tool`/`other` permission requests (allow auto-approves; deny/hold/unreachable deny with STEP_UP guidance; `plan`/`question`/`mode` passthrough; required plugin failures deny), and `agent.message.before` scans direct/queued human prompts (`source` `user` or `queue`) via `/scan-prompt`, denying credential-shaped prompts without echo and failing open on endpoint outage/errors by design (`agent` source skipped). On Paseo v0.22.4, which lacks `agent.message.before` and treats `agent.permission.before` as a notification, the plugin uses the legacy `agent.permission_requested` event plus SDK `respondToPermission` for permission-request gating and has no prompt-secret gate. Paseo is a wrapper harness: individual tool calls inside underlying agent CLIs stay with those agents and are not intercepted; only provider permission requests are gated. Project/profile configs are not modified; no managed scope is invented |
 | `trae` | `${TRAECLI_HOME:-${TRAE_HOME:-~/.trae}/cli}/hooks.json` (Codex-format) | `PreToolUse`, `UserPromptSubmit` | no | Codex-format nested hooks requiring interactive startup trust review (`/hooks`); preserves foreign hooks/config and refuses malformed JSON; `PreToolUse` sets `matcher:"*"` + `onFailure:"block"` (Codex-compatible; script exits 2 on endpoint errors; host timeout/crash fail-open limit unverified) and prints nested `permissionDecision: deny` JSON on deny/hold/unreachable while printing `{}` on allow; `UserPromptSubmit` blocks credential-shaped prompts with `decision:"block"` without echoing and fails open on outage by design; Trae IDE `~/.trae/hooks.json` and the IDE SQLCipher store are not managed/decoded |
 | `jcode` | `$JCODE_HOME/config.toml` (default `~/.jcode/config.toml`) + `<jcode home>/hooks/aperture_pre_tool.py` | `pre_tool` | no | Marker-managed `[hooks] pre_tool` entry plus Python hook script; preserves foreign TOML and refuses malformed/ambiguous config or an existing foreign `pre_tool`; jcode executes hooks directly without a shell, passing `JCODE_HOOK_TOOL_NAME` and tool input JSON on stdin; script prints nested `permissionDecision: deny` JSON on deny/hold/unreachable and script-level errors fail closed, while host timeout/spawn/crash fails open by design; `JCODE_HOOK_PRE_TOOL` env override wins; no prompt-secret gate because jcode has no synchronous prompt-submission hook |
 | `minimax` | `<data dir>/hooks.json` (default `~/.minimax/hooks.json`; `MINIMAX_DATA_DIR`/`MAVIS_DATA_DIR`/`MINIMAX_PROFILE` aware) + `<data dir>/hooks/aperture-decision-hook-{pre-tool,prompt}.py` | `PreToolUse`, `UserPromptSubmit` | no | Nested hook groups plus Python scripts; preserves foreign hooks/config and refuses malformed JSON or non-regular files; enables the top-level scope only when no foreign hooks are present (disabled scope with foreign hooks refused unchanged); PreToolUse prints nested `hookSpecificOutput.permissionDecision: deny` JSON on deny/hold/unreachable and script errors fail closed while host timeout/spawn/crash fails open by design; UserPromptSubmit blocks credential-shaped prompts with `decision: block` without echo and fails open on outage by design |
@@ -118,7 +119,7 @@ because Copilot covers CLI and VS Code). OpenCode, Cline, Kimi, OpenClaw, Pi,
 Goose, Droid, Kiro, OpenHands, Amp, Kilo, Cline IDE, Crush, Auggie, Devin,
 Junie, Grok Build, Antigravity, Muse Code, Hermes, ZCode, Vibe, CodeBuddy,
 CodeWhale, Trae CLI, jcode, MiniMax Code, iFlow CLI, Freehand, Tau, Open
-Interpreter, MiMo Code, Letta Code, Reasonix, DeepSeek Harness, Qoder, and omp intentionally do not invent a managed path; use
+Interpreter, MiMo Code, Letta Code, Reasonix, DeepSeek Harness, Paseo, Qoder, and omp intentionally do not invent a managed path; use
 their documented user configuration or staging mechanism.
 
 Plugin/extension adapters (`amp`, `kilo`, `openclaw`, `pi`, `goose`) use their
@@ -146,7 +147,9 @@ Letta Code adapter owns only marker-identified entries in user
 only marker-identified flat entries in `<Reasonix home>/settings.json`,
 preserving foreign settings/hooks; the DeepSeek Harness adapter owns only a
 marker-managed insert row in `<DSH_HOME>/cordis.patch.yml` plus
-`<DSH_HOME>/hooks/aperture-policy.mjs`, preserving foreign YAML/comments;
+`<DSH_HOME>/hooks/aperture-policy.mjs`, preserving foreign YAML/comments; the Paseo adapter owns only
+`<PASEO_HOME>/hooks/aperture-policy/` and the marker-managed `aperture-policy`
+entry in `<PASEO_HOME>/config.json`, preserving foreign config/plugin entries;
 the Goose adapter owns
 `plugin.json` and `hooks/hooks.json`; malformed or foreign managed artifacts
 are refused.
@@ -431,6 +434,43 @@ are refused.
   fails open on endpoint outage/errors by design. Profile patches, `--patch`
   overlays, and project configs are not modified. No managed scope is
   invented. Windows paths are unverified.
+- Paseo is a wrapper harness that launches and supervises other coding agents;
+  it has no per-tool-call hook, so underlying agent CLI tools still need that
+  agent's own Aperture adapter. The adapter writes a local directory plugin
+  `<PASEO_HOME>/hooks/aperture-policy/` (`paseo-plugin.json` plus marker-
+  identified `index.server.ts`) and a marker-managed `aperture-policy`
+  directory-plugin entry in `<PASEO_HOME>/config.json` (`PASEO_HOME` blank
+  counts as unset, non-blank values expand `~/` and resolve relative paths,
+  default `~/.paseo` on every platform). It sets `pluginsEnabled: true`,
+  preserves foreign config and plugin entries, and creates a one-time
+  `config.json.aperture.bak`; malformed JSON, unsupported version, non-object
+  `plugins`/entries, conflicting `aperture-policy` entries, unexpected or
+  foreign plugin files, and symlinked/non-regular files or directories are
+  refused. Paseo does not reload plugin source entries from manual config
+  edits, so restart the daemon after installing or removing the hook.
+  Uninstall removes only the Aperture entry/files and leaves `pluginsEnabled`
+  as-is. The
+  plugin declares Paseo `>=0.22.4`. On v0.22.4 and current main it registers
+  waiting hooks `command.run.before` and `terminal.create.before`, posting
+  Paseo workspace setup/teardown/port and terminal commands to `/decide` and
+  throwing on deny/hold/unreachable/errors; waiting hook failures fail the
+  operation, and because the configured plugin is `required: true`, plugin
+  load failures or unexpected exits stop the daemon rather than continuing
+  unguarded. On current main (decision-hook API), `agent.permission.before`
+  gates `tool`/`other` permission requests (allow auto-approves; deny/hold/
+  unreachable deny with STEP_UP guidance; `plan`/`question`/`mode` pass
+  through unchanged) and `agent.message.before` scans direct and queued human
+  prompts (`source` `user` or `queue`) through `/scan-prompt`, denying
+  credential-shaped prompts without echo and failing open on endpoint outage
+  or errors by design (`agent` source is skipped). Paseo v0.22.4 lacks
+  `agent.message.before` and treats `agent.permission.before` as a
+  notification, so the plugin falls back to the legacy
+  `agent.permission_requested` event and SDK `respondToPermission` for
+  permission-request gating (host does not await the handler; a failure leaves
+  the request pending for a human) and provides no prompt-secret gate on that
+  release. Only provider permission requests are visible; plan/question/mode
+  requests and tools the underlying agent runs without a permission request
+  are not gated. No managed scope is invented. Windows paths are unverified.
 - Trae CLI reads Codex-format hooks from
   `${TRAECLI_HOME:-${TRAE_HOME:-~/.trae}/cli}/hooks.json` (`TRAECLI_HOME`
   relocates the `cli` directory directly; `TRAE_HOME` relocates the Trae home
@@ -650,7 +690,7 @@ are refused.
   extension, Pi, OpenClaw, Factory Droid, Kiro, OpenHands, Amp, Junie, Grok
   Build, Antigravity, Muse Code, Hermes, ZCode, Mistral Vibe, CodeBuddy Code,
   Qoder, omp, CodeWhale, Trae CLI, MiniMax Code, iFlow CLI, Tau, Open
-  Interpreter, MiMo Code, Letta Code, Reasonix, and DeepSeek Harness (CodeWhale `message_submit` fires only in the interactive TUI; Trae CLI hooks require
+  Interpreter, MiMo Code, Letta Code, Reasonix, DeepSeek Harness, and Paseo (current main only; v0.22.4 lacks `agent.message.before`; CodeWhale `message_submit` fires only in the interactive TUI; Trae CLI hooks require
   startup trust; MiniMax Code requires an enabled user hook scope; iFlow CLI
   hooks live in `~/.iflow/settings.json` and project `.iflow/settings.json`
   hooks require workspace trust; Tau's extension must stay enabled and also

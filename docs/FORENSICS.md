@@ -532,6 +532,40 @@ The sensor verifier also accepts server-signed case bundles (`tool:
   scanned. Symlinked/non-regular roots, project/session directories, and logs
   are refused; malformed headers, future versions, malformed JSONL lines or
   events, and unreadable/oversize logs emit content-free diagnostics.
+- Paseo reads the daemon SQLite store `<PASEO_HOME>/paseo.db`
+  (`PASEO_HOME` blank counts as unset, non-blank values expand `~/` and resolve
+  relative paths, default `~/.paseo` on every platform) through bounded
+  WAL-safe snapshots; symlinked/non-regular paths are refused. The `agents`
+  table supplies agent identity, provider, cwd, timestamps, labels
+  (`paseo.parent-agent-id` for delegated agents), and runtime/config model;
+  malformed `record_json` emits a diagnostic and falls back to columns. The
+  `timeline_scopes` and `timeline_rows` tables hold projected histories for
+  root agents and provider-subagent child scopes. `timeline_rows` row JSON
+  supplies root `user_message` text, `tool_call` metadata/details, and
+  assistant/reasoning/plugin/notification row presence; streamed
+  assistant/reasoning text chunks in `timeline_text` are never decoded or
+  emitted. Rewind-retired rows remain stored and are audited as recorded
+  (rewound history is not hidden). Prompt-secret scanning is limited to
+  root-scope human `user_message` rows with non-empty item text, skipping
+  rejected submitted prompts and leading `<system-reminder>` wrappers;
+  provider-subagent scopes, delegated child agents, queued/injected agent
+  messages projected into `tool_call` rows, `providerPromptText`, images,
+  assistant text/reasoning, tool arguments' file contents, tool outputs, and
+  raw DB payloads are never prompt-scanned or emitted as prompt text. Tool
+  calls become classified actions with native call IDs from normalized detail
+  types (`shell` -> bash, `read`/`edit`/`write`, search, `fetch` ->
+  egress fetch, `sub_agent` -> agent, `worktree_setup` commands expanded into
+  paired bash actions, `plain_text`/`plan`/`unknown`; MCP identities normalize
+  to MCP), preserving explicit shell exit codes and `[exit code: N]` output
+  fallback, failed/canceled exit 1, explicit search/fetch durations, and
+  call-only actions for running calls. Paseo stores no raw token counters
+  (`sessionMetrics`/`turnMetrics` are preformatted display strings and are
+  ignored), so each session emits one zero-token `session_rollup` with
+  provider, model, and total tool-call count. Subagent scopes and delegated
+  child agents carry `SubAgentId` and `ParentSessionId` and their prompts are
+  never scanned. Legacy JSON stores and migrated directories are not decoded;
+  malformed rows, unsafe artifacts, and query failures emit content-free
+  diagnostics.
 - Trae CLI (traex / traecli 2.0) reads Codex-family rollout JSONL under
   `${TRAECLI_HOME:-${TRAE_HOME:-~/.trae}/cli}/sessions/YYYY/MM/DD` plus
   `archived_sessions/` (`TRAECLI_HOME` overrides the `cli` directory;

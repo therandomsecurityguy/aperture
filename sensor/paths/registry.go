@@ -305,6 +305,12 @@ var KnownPaths = []Bundle{
 		Kind: ConfigDir, Candidates: all("{env:DSH_HOME|{home}/.dsh}/sessions"),
 	},
 
+	// ── Paseo ────────────────────────────────────────────────────────
+	{
+		Slug: "paseo.db", Description: "Paseo daemon SQLite store (agent records, timelines, subagent scopes)",
+		Kind: SQLiteDB, Candidates: all("{env:PASEO_HOME|{home}/.paseo}/paseo.db"),
+	},
+
 	// ── MiniMax Code ─────────────────────────────────────────────────
 	{
 		Slug: "minimax.sessions", Description: "MiniMax Code v2 session history (dated session dirs with canonical messages.jsonl; legacy mavis root fallback)",

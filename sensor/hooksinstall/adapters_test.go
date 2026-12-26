@@ -20,8 +20,8 @@ import (
 
 func TestAdapterRegistryAndManagedPaths(t *testing.T) {
 	adapters := AllAdapters()
-	if len(adapters) != 44 {
-		t.Fatalf("expected 44 adapters, got %d", len(adapters))
+	if len(adapters) != 45 {
+		t.Fatalf("expected 45 adapters, got %d", len(adapters))
 	}
 	seen := map[string]bool{}
 	managed := 0
@@ -48,12 +48,12 @@ func TestAdapterRegistryAndManagedPaths(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"opencode", "cline", "cline-ide", "kimi", "openclaw", "pi", "goose", "droid", "kiro", "openhands", "amp", "kilo", "crush", "auggie", "devin", "junie", "grok", "antigravity", "muse", "hermes", "zcode", "vibe", "codebuddy", "codewhale", "trae", "jcode", "minimax", "iflow", "freehand", "tau", "open-interpreter", "mimo", "letta", "reasonix", "dsh", "qoder", "omp"} {
+	for _, id := range []string{"opencode", "cline", "cline-ide", "kimi", "openclaw", "pi", "goose", "droid", "kiro", "openhands", "amp", "kilo", "crush", "auggie", "devin", "junie", "grok", "antigravity", "muse", "hermes", "zcode", "vibe", "codebuddy", "codewhale", "trae", "jcode", "minimax", "iflow", "freehand", "tau", "open-interpreter", "mimo", "letta", "reasonix", "dsh", "paseo", "qoder", "omp"} {
 		if managedPathFor("linux", id) != "" {
 			t.Fatalf("%s must not claim an invented managed path", id)
 		}
 	}
-	for _, id := range []string{"cline", "cline-ide", "kimi", "openclaw", "pi", "goose", "droid", "kiro", "openhands", "amp", "kilo", "crush", "auggie", "devin", "junie", "grok", "antigravity", "muse", "hermes", "zcode", "vibe", "codebuddy", "codewhale", "trae", "jcode", "minimax", "iflow", "freehand", "tau", "open-interpreter", "mimo", "letta", "reasonix", "dsh", "qoder", "omp"} {
+	for _, id := range []string{"cline", "cline-ide", "kimi", "openclaw", "pi", "goose", "droid", "kiro", "openhands", "amp", "kilo", "crush", "auggie", "devin", "junie", "grok", "antigravity", "muse", "hermes", "zcode", "vibe", "codebuddy", "codewhale", "trae", "jcode", "minimax", "iflow", "freehand", "tau", "open-interpreter", "mimo", "letta", "reasonix", "dsh", "paseo", "qoder", "omp"} {
 		if got := adapterByID(t, id).Info().ID; got != id {
 			t.Fatalf("lookup failed for %s: %s", id, got)
 		}
@@ -313,6 +313,14 @@ func TestAllAdaptersTransactionalLifecycle(t *testing.T) {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(settingsPath, []byte("# keep foreign\n- id: keep-row\n  config:\n    value: !!js process.env.KEEP ?? 'keep'\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case info.ID == "paseo":
+				settingsPath = filepath.Join(root, "paseo-root", "config.json")
+				if err := os.MkdirAll(filepath.Dir(settingsPath), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(settingsPath, []byte(`{"version":1,"foreign":"keep","pluginsEnabled":false,"plugins":{"keep-plugin":{"source":"directory","path":"/tmp/keep-plugin","enabled":true}}}`), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			case info.ID == "reasonix":
@@ -1106,6 +1114,36 @@ func TestAllAdaptersTransactionalLifecycle(t *testing.T) {
 				if _, err := os.Stat(settingsPath + ".aperture.bak"); err != nil {
 					t.Fatalf("dsh backup missing: %v", err)
 				}
+			case "paseo":
+				config, _ := os.ReadFile(settingsPath)
+				var paseoDoc map[string]any
+				if json.Unmarshal(config, &paseoDoc) != nil || paseoDoc["pluginsEnabled"] != true {
+					t.Fatalf("paseo config wrong: %s", config)
+				}
+				plugins, _ := paseoDoc["plugins"].(map[string]any)
+				if _, ok := plugins["keep-plugin"]; !ok {
+					t.Fatalf("paseo install lost foreign plugin: %s", config)
+				}
+				entry, _ := plugins["aperture-policy"].(map[string]any)
+				if entry == nil || entry["source"] != "directory" || entry["path"] != paseoPluginDir(settingsPath) ||
+					entry["enabled"] != true || entry["required"] != true {
+					t.Fatalf("paseo managed entry wrong: %s", config)
+				}
+				plugin, _ := os.ReadFile(paseoPluginServerPath(settingsPath))
+				encodedToken := base64.StdEncoding.EncodeToString([]byte(tokenFile))
+				encodedDecide := base64.StdEncoding.EncodeToString([]byte("http://127.0.0.1:8790/decide"))
+				encodedPrompt := base64.StdEncoding.EncodeToString([]byte("http://127.0.0.1:8790/scan-prompt"))
+				if strings.Contains(string(plugin), "SECRET_HOOK_TOKEN") || !strings.Contains(string(plugin), marker) ||
+					!strings.Contains(string(plugin), encodedToken) || !strings.Contains(string(plugin), encodedDecide) ||
+					!strings.Contains(string(plugin), encodedPrompt) {
+					t.Fatalf("paseo plugin content wrong: %s", plugin)
+				}
+				if _, err := os.Stat(paseoPluginManifestPath(settingsPath)); err != nil {
+					t.Fatalf("paseo manifest missing: %v", err)
+				}
+				if _, err := os.Stat(settingsPath + ".aperture.bak"); err != nil {
+					t.Fatalf("paseo backup missing: %v", err)
+				}
 			case "reasonix":
 				config, _ := os.ReadFile(settingsPath)
 				if strings.Contains(string(config), "SECRET_HOOK_TOKEN") || !containsMarker(string(config)) {
@@ -1322,6 +1360,21 @@ func TestAllAdaptersTransactionalLifecycle(t *testing.T) {
 					}
 					if _, err := os.Stat(dshPluginPath(settingsPath)); !os.IsNotExist(err) {
 						t.Fatalf("dsh uninstall left plugin file: %v", err)
+					}
+				} else if info.ID == "paseo" {
+					var paseoDoc map[string]any
+					if json.Unmarshal(config, &paseoDoc) != nil || !strings.Contains(string(config), "keep-plugin") || !strings.Contains(string(config), `"foreign"`) {
+						t.Fatalf("paseo uninstall lost foreign config: %s", config)
+					}
+					plugins, _ := paseoDoc["plugins"].(map[string]any)
+					if _, ok := plugins["aperture-policy"]; ok {
+						t.Fatalf("paseo uninstall left managed plugin entry: %s", config)
+					}
+					if _, err := os.Stat(paseoPluginServerPath(settingsPath)); !os.IsNotExist(err) {
+						t.Fatalf("paseo uninstall left plugin server file: %v", err)
+					}
+					if _, err := os.Stat(paseoPluginManifestPath(settingsPath)); !os.IsNotExist(err) {
+						t.Fatalf("paseo uninstall left plugin manifest file: %v", err)
 					}
 				} else if info.ID == "reasonix" {
 					if !strings.Contains(string(config), `"model": "keep"`) || !strings.Contains(string(config), `"foreign": "keep"`) ||
@@ -2116,7 +2169,7 @@ func TestManagedHookPathsExact(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"opencode", "cline", "kimi", "openclaw", "pi", "zcode", "vibe", "codebuddy", "codewhale", "trae", "jcode", "minimax", "iflow", "freehand", "tau", "open-interpreter", "mimo", "letta", "reasonix", "dsh", "qoder", "omp"} {
+	for _, id := range []string{"opencode", "cline", "kimi", "openclaw", "pi", "zcode", "vibe", "codebuddy", "codewhale", "trae", "jcode", "minimax", "iflow", "freehand", "tau", "open-interpreter", "mimo", "letta", "reasonix", "dsh", "paseo", "qoder", "omp"} {
 		for _, goos := range []string{"darwin", "linux", "windows"} {
 			if got := managedPathFor(goos, id); got != "" {
 				t.Fatalf("%s must not claim a managed path on %s, got %q", id, goos, got)

@@ -506,6 +506,45 @@ func TestReasonixSessionsRegistryCandidates(t *testing.T) {
 	}
 }
 
+func TestPaseoRegistryCandidates(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PASEO_HOME", "")
+	b := Find("paseo.db")
+	if b == nil {
+		t.Fatal("paseo.db bundle missing")
+	}
+	normalize := func(got string, o OS) string {
+		if o == Win32 {
+			if strings.Contains(got, "/") {
+				t.Fatalf("win32 paseo path has forward slash: %q", got)
+			}
+			return strings.ReplaceAll(got, `\`, "/")
+		}
+		return filepath.ToSlash(got)
+	}
+	wantDefault := filepath.Join(home, ".paseo", "paseo.db")
+	for _, o := range []OS{Darwin, Linux, Win32} {
+		if got := ExpandFor(b.Candidates[o][0], o); normalize(got, o) != filepath.ToSlash(wantDefault) {
+			t.Fatalf("%s default paseo db=%q want %q", o, got, wantDefault)
+		}
+	}
+	custom := filepath.Join(home, "custom-paseo")
+	t.Setenv("PASEO_HOME", custom)
+	for _, o := range []OS{Darwin, Linux, Win32} {
+		if got := ExpandFor(b.Candidates[o][0], o); normalize(got, o) != filepath.ToSlash(filepath.Join(custom, "paseo.db")) {
+			t.Fatalf("%s PASEO_HOME paseo db=%q", o, got)
+		}
+	}
+	t.Setenv("PASEO_HOME", "   ")
+	for _, o := range []OS{Darwin, Linux, Win32} {
+		if got := ExpandFor(b.Candidates[o][0], o); normalize(got, o) != filepath.ToSlash(wantDefault) {
+			t.Fatalf("%s whitespace PASEO_HOME paseo db=%q", o, got)
+		}
+	}
+}
+
 func TestDeepSeekHarnessSessionsRegistryCandidates(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
