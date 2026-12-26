@@ -621,6 +621,53 @@ The sensor verifier also accepts server-signed case bundles (`tool:
   functions have no callers in Continue's tool or prompt execution paths and
   are not fired by the current host, so live capture and pre-action
   enforcement are not claimed.
+- Zed reads agent-panel threads from the `threads` SQLite store
+  (`threads.db` path bundle per OS) through bounded WAL-safe snapshots with
+  dynamic column discovery (`id`, `updated_at`, created_at, parent_id and
+  data_type/data when present; summary/folder_paths are not emitted).
+  `data_type='zstd'` blobs are decompressed with explicit compressed and
+  decompressed bounds; plain JSON rows are also supported. Current
+  DbThread 0.3.0 and SharedThread 1.0.0 documents parse `messages` as
+  `User`, `Agent`, `Resume`, or `Compaction` variants: user content
+  `Text`/`Mention`/`Image` parts, agent `Text`/`Thinking`/`RedactedThinking`
+  and `ToolUse` items with `tool_results` maps. Legacy 0.2.0/0.1.0 and
+  pre-version thread JSON parse `segments`/`text`, `tool_uses`, and
+  `tool_results` best-effort; unknown future versions are refused with a
+  diagnostic. Prompt-secret scanning is limited to genuine human user text in
+  root sessions (no `parent_id`/`subagent_context` parent or depth): current
+  `UserMessageContent::Text` parts and legacy non-hidden user text/segments
+  only. Mentions (attached files, symbols, selections, rules, threads, diffs,
+  merged conflicts, fetched URLs, diagnostics, skills), images, compaction
+  summaries/provider-native compaction, `Resume` markers, system/thinking/
+  assistant text, tool argument contents (Write content, Edit hunks,
+  `spawn_agent`/`create_thread` prompts), tool results/outputs, `draft_prompt`,
+  `detailed_summary`, `initial_project_snapshot`, `sandbox_grants`, and raw
+  JSON/DB payloads are never prompt-scanned or emitted as prompt text.
+  Tool uses become classified actions with native call IDs (`terminal`/
+  `sandboxed_terminal` -> bash, `edit_file`/`write_file`/`read_file`,
+  `grep`/`find_path`/`list_directory`, `search_web`/`fetch` -> egress fetch,
+  `spawn_agent` -> agent, `create_thread`/`ask_user`/`skill`/`diagnostics`/
+  `apply_code_action`/`rename_symbol`/path operations and `mcp:` identities);
+  extraction keeps only scalar command/path/regex/glob/url/query/label/title/
+  question inputs, never file contents or model prompts. Tool results pair by
+  `tool_use_id` (deduplicated); terminal output supplies
+  `failed with exit code N` and structured `exit_code` fallbacks, foreground
+  terminal success emits exit 0, errored results emit exit 1, and
+  timeout/user-stopped/unexpected-termination acknowledgements invent no exit
+  code. Thread documents carry no per-message timestamps or tool durations, so
+  turns/actions use row `updated_at` fallback and no durations are invented.
+  Request token usage (current user-id map or legacy array) emits turns with
+  fresh input plus cache read/creation counters (Zed's `input_tokens`
+  excludes cache), per-request tool-call counts, and a cumulative
+  `session_rollup` remainder that tops up to the exact cumulative total
+  without double-counting; sessions without usage emit a zero-token
+  `session_rollup` with model/tool-call metadata. Model provider/model comes
+  from the thread metadata with provider inference fallback (`zed` default).
+  Subagent child threads carry `SubAgentId` and `ParentSessionId` from row
+  `parent_id` or `subagent_context.parent_thread_id` and their prompts are
+  never scanned. Malformed JSON/messages/usage/timestamps, unsupported
+  versions, corrupt/oversized blobs, and query/row errors emit content-free
+  diagnostics.
 - Trae CLI (traex / traecli 2.0) reads Codex-family rollout JSONL under
   `${TRAECLI_HOME:-${TRAE_HOME:-~/.trae}/cli}/sessions/YYYY/MM/DD` plus
   `archived_sessions/` (`TRAECLI_HOME` overrides the `cli` directory;

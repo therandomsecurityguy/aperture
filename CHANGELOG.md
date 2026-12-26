@@ -1032,6 +1032,35 @@ each released version.
   unsupported and no hook adapter claimed. Coverage counts remain 56
   surfaces, 56 parser-backed forensic, 47 live-capable, 47 pre-action.
 
+- Zed forensic depth: expanded the Zed `threads.db` adapter from token-only
+  rollups to full thread parsing through bounded WAL-safe SQLite snapshots
+  with dynamic column discovery (`id`, `updated_at`, optional
+  `created_at`/`parent_id`, `data_type`/`data`). Decodes bounded zstd or plain
+  JSON blobs across current DbThread 0.3.0/SharedThread 1.0.0
+  User/Agent/Resume/Compaction messages (user text/mention/image parts;
+  agent text/thinking/redacted thinking/tool use and `tool_results`) and
+  legacy 0.2.0/0.1.0/pre-version segments/text/tool_uses/tool_results shapes;
+  unknown future versions are refused with a diagnostic. Prompt-secret
+  scanning is limited to genuine human user text in root sessions: current
+  user `Text` parts and legacy non-hidden text/segments only; mentions,
+  images, compaction/resume items, system/thinking/assistant text, tool
+  argument contents (write content, edit hunks, `spawn_agent`/`create_thread`
+  prompts), tool results/outputs, draft prompts, detailed summaries, project
+  snapshots, sandbox grants, and subagent child prompts are never scanned or
+  emitted. Tool uses become classified actions with native call IDs for Zed
+  built-ins and `mcp:` identities; scalar inputs avoid file/prompt contents,
+  results pair by `tool_use_id`, and terminal exit-code fallback parses
+  `failed with exit code N` / structured `exit_code` while
+  timeout/user-stopped/unexpected-termination text invents no exit code.
+  Request token usage maps or legacy arrays preserve fresh input plus cache
+  read/creation counters with per-request tool-call counts and exact
+  cumulative remainder top-up; sessions without usage emit zero-token
+  `session_rollup` metadata. Child threads carry `SubAgentId`/
+  `ParentSessionId` from row `parent_id` or `subagent_context`; malformed
+  JSON/messages/usage/timestamps and decode failures emit content-free
+  diagnostics. Coverage counts remain 56 surfaces, 56 parser-backed forensic,
+  47 live-capable, 47 pre-action.
+
 ## v0.13.0
 
 - Operational readiness doctor: validates tokens, ports, keypairs, Postgres
