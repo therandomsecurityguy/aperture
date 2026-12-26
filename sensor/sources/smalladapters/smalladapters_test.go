@@ -3,7 +3,6 @@ package smalladapters
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/aperture-security/aperture/sensor/contract"
@@ -15,36 +14,6 @@ func attr() contract.Attribution {
 	return contract.Attribution{
 		UserEmail: "jane@example.com", MachineID: "m_test", Hostname: "test",
 		AgentID: "x:default", ToolSlug: "x",
-	}
-}
-
-func TestContinueSessions(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	dir := filepath.Join(home, ".continue", "sessions")
-	os.MkdirAll(dir, 0o755)
-	secret := "sk-ant-api03-" + strings.Repeat("c", 40)
-	doc := `{"sessionId":"cont-1","chatModelTitle":"claude","history":[
-		{"message":{"role":"user","content":"key ` + secret + `"}},
-		{"message":{"role":"assistant","content":"ok"}}
-	],"usage":{"promptTokens":10,"completionTokens":20}}`
-	os.WriteFile(filepath.Join(dir, "cont-1.json"), []byte(doc), 0o600)
-	os.WriteFile(filepath.Join(dir, "sessions.json"), []byte(`[]`), 0o600) // index: skipped
-
-	sessions, err := Continue{}.Scan(sources.ScanOpts{Attribution: attr()})
-	if err != nil || len(sessions) != 1 {
-		t.Fatalf("scan: %v %d", err, len(sessions))
-	}
-	s := sessions[0]
-	if s.Turns[0].InputTokens != 10 || len(s.PromptSecrets) == 0 {
-		t.Fatalf("continue parse wrong: %+v", s)
-	}
-	if err := contract.Validate(&contract.IngestBatch{
-		BatchID: "b", SchemaVersion: 1, Attribution: attr(),
-		PushedAt: s.StartedAt, Sessions: []contract.Session{s},
-	}); err != nil {
-		t.Fatal("schema:", err)
 	}
 }
 

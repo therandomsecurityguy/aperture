@@ -541,8 +541,8 @@ var KnownPaths = []Bundle{
 
 	// ── Continue / Amp / LM Studio ───────────────────────────────────
 	{
-		Slug: "continue.sessions", Description: "Continue chat sessions (per-session JSON + index)",
-		Kind: ConfigDir, Candidates: all("{home}/.continue/sessions"),
+		Slug: "continue.sessions", Description: "Continue chat sessions (per-session JSON + index; CONTINUE_GLOBAL_DIR override)",
+		Kind: ConfigDir, Candidates: all("{env:CONTINUE_GLOBAL_DIR|{home}/.continue}/sessions"),
 	},
 	{
 		Slug: "amp.threads", Description: "Amp thread JSON store (T-<uuid>.json)",
