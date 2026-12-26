@@ -1013,3 +1013,48 @@ The sensor verifier also accepts server-signed case bundles (`tool:
   `tool.execute.before` hook adapter documented in `docs/HOOKS.md`; Roo has
   no live hook adapter and remains forensic-only with live capture
   unsupported.
+- Claude Desktop and Cowork share the `claude-desktop` adapter. It discovers
+  Code-tab and Cowork manifests recursively under `claude-code-sessions` and
+  `local-agent-mode-sessions` (`<account>/<org>/local_<uuid>.json`, plus
+  bounded `.zst`/`.zstd` variants) with symlink/non-regular refusal and
+  content-free diagnostics. Manifests with Cowork fields (`vmProcessName`,
+  `processName`, `initialMessage`, `systemPrompt`, `hostLoopMode`, or
+  `/sessions/` cwd) resolve the sibling working directory named
+  `local_<uuid>` or the UUID's first eight characters, then look for
+  `.claude/projects/<encoded-cwd>/<cliSessionId>.jsonl`, sibling
+  `<cliSessionId>/subagents/agent-*.jsonl`, and `audit.jsonl`. Code-tab
+  manifests emit zero-token metadata shells (model, branch, timestamps) and
+  remain un-scanned for prompts because their conversation transcripts are
+  already read from Claude Code's own store by the `claude-code` adapter.
+  Cowork transcripts use Claude Code-compatible JSONL: user text and
+  `tool_result` blocks, assistant text/thinking/`tool_use` blocks with
+  Anthropic usage fields, and `toolUseResult` envelopes (Bash
+  `code`/`interrupted`/`durationMs`/stdout/stderr; Agent
+  `agentId`/`totalDurationMs`). Streaming assistant chunks are deduplicated
+  by message id/request id with fullest-call semantics; tool uses become
+  classified actions with native IDs and safe scalar inputs only (commands,
+  file paths, search patterns, URLs/queries, Task description/subagent type,
+  AskUserQuestion question, and MCP safe scalars; file contents, edit hunks,
+  MCP arguments, subagent prompts, and tool output are never emitted).
+  `tool_result` blocks pair by `tool_use_id` with structured exit
+  codes/durations or derived call-to-result durations; Bash outcomes use
+  structured `code` and exit-code text fallback, foreground success 0,
+  errored/denied results 1, and background/timeout/signal/interrupted
+  acknowledgements without invented exit codes. When no usable transcript
+  exists, `audit.jsonl` (Agent SDK-shaped lines with `_audit_timestamp`) is a
+  fallback conversation source; synthetic/replay lines are excluded and
+  `result.usage` is only an aggregate `session_rollup` fallback when no
+  per-message usage turns exist, never added to transcript turns. Audit files
+  are read as recorded; their HMAC chain is not verified. Sidechain lines in
+  the main transcript are excluded; separate subagent files become child
+  sessions with `ParentSessionId`/`SubAgentId` (and action `SubAgentId`) and
+  their prompts are never scanned. Prompt-secret scanning is limited to
+  genuine human user text in root Cowork sessions: main transcript user text
+  blocks (complete `<system-reminder>`/`local-command` blocks stripped;
+  command/interrupted/task-notification/synthetic prefixes excluded) and the
+  manifest `initialMessage`. Images, assistant text/thinking, tool arguments
+  and outputs, system/init/progress/file-history lines, audit result text,
+  sidechain/subagent prompts, and raw JSONL payloads are never prompt-scanned
+  or emitted. Manifest-only Cowork sessions and Code-tab metadata emit
+  zero-token `session_rollup` shells. Both surfaces remain forensic-only with
+  live capture unsupported.
