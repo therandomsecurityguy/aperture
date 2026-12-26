@@ -46,6 +46,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/codebuddy"
 	"github.com/aperture-security/aperture/sensor/sources/codewhale"
 	"github.com/aperture-security/aperture/sensor/sources/codex"
+	"github.com/aperture-security/aperture/sensor/sources/continuedev"
 	"github.com/aperture-security/aperture/sensor/sources/copilotcli"
 	"github.com/aperture-security/aperture/sensor/sources/crush"
 	"github.com/aperture-security/aperture/sensor/sources/cursor"
@@ -219,7 +220,7 @@ var adapters = []sources.Adapter{
 	vscode.Adapter{},
 	roofamily.Adapter{},
 	cursorcli.Adapter{},
-	smalladapters.Continue{},
+	continuedev.Adapter{},
 	smalladapters.Amp{},
 	smalladapters.LMStudio{},
 	finaladapters.Qwen{},

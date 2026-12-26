@@ -566,6 +566,61 @@ The sensor verifier also accepts server-signed case bundles (`tool:
   never scanned. Legacy JSON stores and migrated directories are not decoded;
   malformed rows, unsafe artifacts, and query failures emit content-free
   diagnostics.
+- Continue reads local chat sessions under
+  `${CONTINUE_GLOBAL_DIR:-~/.continue}/sessions/<session-id>.json` with
+  bounded `.json.zst`/`.json.zstd` compressed variants and the
+  `sessions.json` metadata index. `CONTINUE_GLOBAL_DIR` is used verbatim when
+  non-blank (whitespace falls back to `~/.continue`). The index's
+  `dateCreated` epoch-milliseconds string supplies the start bound; the
+  session file mtime supplies the end bound and the fallback timestamp for
+  every turn/action because Continue persists no per-message timestamps or
+  tool durations (no durations are invented). History items parse
+  user/assistant/thinking/system/tool roles with string or text/`imageUrl`
+  content parts, assistant `toolCalls`/`toolCallStates`
+  (`toolCallId`, `toolCall.function.name/arguments`, `parsedArgs`, `status`,
+  `output`), and legacy standalone `tool` result messages. Compaction items
+  carrying `conversationSummary` and Continue's synthetic post-compaction
+  user turn `"continue"` are excluded. Prompt-secret scanning is limited to
+  visible human user text in lineage-free root sessions: images,
+  `contextItems`, `editorState` duplicates, `promptLogs`, system/thinking
+  roles, compaction summaries, synthetic continuation turns, assistant
+  text/reasoning, tool arguments' file contents/edit hunks, tool results and
+  outputs, and raw JSON payloads are never prompt-scanned or emitted as
+  prompt text. Tool calls become classified actions with call IDs for
+  Continue's built-in `Bash`/`Read`/`Write`/`Edit`/`MultiEdit`/`Fetch`/
+  `Search`/`List`/`AskQuestion`/`Skills`/`Diff`/`Checklist`/
+  `CheckBackgroundJob`/`Exit`/`ReportFailure`/`UploadArtifact`/`Subagent`/
+  `Status` tools plus MCP identities (only scalar command/path/url/pattern/
+  question/description/job/status inputs are extracted; Write content, Edit
+  hunks, MultiEdit edits, and Subagent prompts are never emitted).
+  Completed `toolCallStates` (`done`/`errored`/`canceled`) pair call/result
+  actions, `generated`/`generating`/`calling` states emit call-only actions,
+  and standalone `tool` messages pair results by call ID and are
+  deduplicated against `toolCallStates`. Bash output supplies exit-code
+  fallback from `Command failed with exit code N` and
+  `Error (exit code N):` forms; foreground successes emit exit 0,
+  errored/canceled results emit exit 1, and background/timeout
+  acknowledgements invent no exit code. Assistant `message.usage` turns are
+  preferred when present with per-message tool-call counts; cumulative
+  session `usage` is only an aggregate `session_rollup` fallback (never
+  double-counted), and sessions without usage emit a zero-token
+  `session_rollup` with model/tool-call metadata. Continue's normalized
+  `promptTokens` and openai-adapters Anthropic/Vercel-shaped
+  `prompt_tokens_details.cache_read_tokens`/`cache_write_tokens` report cache
+  classes separately from fresh prompt input and are not subtracted; standard
+  OpenAI-shaped `prompt_tokens_details.cached_tokens` without
+  `cache_read_tokens` is a subset of `prompt_tokens` and is subtracted to
+  derive fresh input. Model metadata comes from per-message usage `model` or
+  session `chatModelTitle` with provider inference. Continue does not persist
+  session parent/subagent lineage or subagent conversations: `Subagent` tool
+  calls emit agent actions only. Symlinked/non-regular roots, index, and
+  session artifacts are refused; malformed JSON/index/history items and
+  compressed/read failures emit content-free diagnostics. Upstream Continue
+  contains a Claude-Code-compatible command-hook subsystem in
+  `extensions/cli/src/hooks/`, but its `firePreToolUse`/`fireUserPromptSubmit`
+  functions have no callers in Continue's tool or prompt execution paths and
+  are not fired by the current host, so live capture and pre-action
+  enforcement are not claimed.
 - Trae CLI (traex / traecli 2.0) reads Codex-family rollout JSONL under
   `${TRAECLI_HOME:-${TRAE_HOME:-~/.trae}/cli}/sessions/YYYY/MM/DD` plus
   `archived_sessions/` (`TRAECLI_HOME` overrides the `cli` directory;

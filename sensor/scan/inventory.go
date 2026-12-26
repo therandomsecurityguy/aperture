@@ -16,6 +16,7 @@ import (
 var knownBinaries = map[string]string{
 	"claude-code":      "claude",
 	"codex":            "codex",
+	"continue":         "cn",
 	"opencode":         "opencode",
 	"gemini-cli":       "gemini",
 	"copilot-cli":      "copilot",

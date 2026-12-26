@@ -997,6 +997,41 @@ each released version.
   declares parser-backed + live + pre-action coverage (56 surfaces, 56
   parser-backed forensic, 47 live-capable, 47 pre-action)
 
+- Continue forensic depth: replaced the shallow session rollup with the
+  dedicated `continue` parser under
+  `${CONTINUE_GLOBAL_DIR:-~/.continue}/sessions/<session-id>.json` (bounded
+  `.json.zst`/`.json.zstd` variants plus the `sessions.json` index;
+  `CONTINUE_GLOBAL_DIR` honored verbatim when non-blank). `sessions.json`
+  `dateCreated` supplies the start bound and session file mtime supplies the
+  end bound/event fallback timestamp because Continue stores no per-message
+  timestamps or tool durations. Parses user/assistant/thinking/system/tool
+  history items, assistant `toolCalls`/`toolCallStates`, legacy standalone
+  `tool` results, and `sessions.json` metadata. Prompt-secret scanning is
+  limited to visible human user text in lineage-free root sessions
+  (compaction `conversationSummary` items, synthetic post-compaction
+  `"continue"` turns, images, `contextItems`/`editorState`/`promptLogs`,
+  thinking/system/assistant text, tool argument file contents/edit hunks,
+  and tool outputs excluded). Tool calls become classified actions with call
+  IDs for Continue's built-in tools and MCP identities; completed states pair
+  call/result actions (`done`/`errored`/`canceled`, `generated`/`generating`/
+  `calling` call-only), legacy `tool` messages dedupe by call ID, bash
+  `Command failed with exit code N`/`Error (exit code N):` output fallback,
+  foreground success exit 0, errors/canceled exit 1, and
+  background/timeout output without invented exit codes. Assistant usage
+  turns are preferred (fresh input plus cache read/write counters and
+  per-message tool-call counts), session usage is an aggregate
+  `session_rollup` fallback, and sessions without usage emit a zero-token
+  `session_rollup` with model/tool-call metadata. Continue's normalized and
+  Anthropic-shaped cache details stay separate from fresh prompt tokens;
+  standard OpenAI `cached_tokens`-only details subtract from `prompt_tokens`.
+  Symlinked/non-regular roots, index, and session artifacts are refused;
+  malformed JSON/index/history items and compressed/read failures emit
+  content-free diagnostics. Upstream Continue's hook subsystem exists but
+  its `firePreToolUse`/`fireUserPromptSubmit` functions are not called by
+  the tool/prompt paths, so Continue remains forensic-only with live capture
+  unsupported and no hook adapter claimed. Coverage counts remain 56
+  surfaces, 56 parser-backed forensic, 47 live-capable, 47 pre-action.
+
 ## v0.13.0
 
 - Operational readiness doctor: validates tokens, ports, keypairs, Postgres

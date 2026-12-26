@@ -1,5 +1,5 @@
 // Package smalladapters bundles the long-tail source adapters that
-// share a simple JSON/JSONL shape: Continue, Amp, LM Studio, Qwen Code.
+// share a simple JSON/JSONL shape: Amp and LM Studio.
 // Each is a thin parser over its documented store; prompt-secret
 // scanning applies wherever user text exists.
 package smalladapters
@@ -16,82 +16,6 @@ import (
 	"github.com/aperture-security/aperture/sensor/redact"
 	"github.com/aperture-security/aperture/sensor/sources"
 )
-
-// ── Continue (~/.continue/sessions/<uuid>.json) ────────────────────────
-
-type Continue struct{}
-
-func (Continue) Slug() string   { return "continue" }
-func (Continue) Discover() bool { return paths.Resolve("continue.sessions") != "" }
-
-func (Continue) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
-	dir := paths.Resolve("continue.sessions")
-	if dir == "" {
-		return nil, nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, nil
-	}
-	var out []contract.Session
-	for _, e := range entries {
-		if e.IsDir() || (!strings.HasSuffix(e.Name(), ".json") && !strings.HasSuffix(e.Name(), ".json.zst")) ||
-			e.Name() == "sessions.json" || e.Name() == "sessions.json.zst" {
-			continue
-		}
-		fp := filepath.Join(dir, e.Name())
-		if sources.FileMTimeMS(fp) < opts.SinceMillis {
-			continue
-		}
-		data, err := sources.ReadFileBounded(fp, 16*1024*1024)
-		if err != nil {
-			continue
-		}
-		var doc struct {
-			SessionID      string `json:"sessionId"`
-			ChatModelTitle string `json:"chatModelTitle"`
-			History        []struct {
-				Message struct {
-					Role    string `json:"role"`
-					Content any    `json:"content"`
-				} `json:"message"`
-			} `json:"history"`
-			Usage struct {
-				PromptTokens     int64 `json:"promptTokens"`
-				CompletionTokens int64 `json:"completionTokens"`
-			} `json:"usage"`
-		}
-		if json.Unmarshal(data, &doc) != nil || len(doc.History) == 0 {
-			continue
-		}
-		extID := doc.SessionID
-		if extID == "" {
-			extID = strings.TrimSuffix(strings.TrimSuffix(e.Name(), ".zst"), ".json")
-		}
-		mtime := sources.FileMTimeMS(fp)
-		sess := contract.Session{
-			SessionID:         sources.SessionID("continue", extID),
-			ExternalSessionID: redact.Cap(extID, 200),
-			Attribution:       opts.Attribution,
-			StartedAt:         time.UnixMilli(mtime).UTC().Format(time.RFC3339),
-			EndedAt:           time.UnixMilli(mtime).UTC().Format(time.RFC3339),
-			Turns: []contract.Turn{{
-				TurnID: "rollup", TS: time.UnixMilli(mtime).UTC().Format(time.RFC3339),
-				ModelSlug: doc.ChatModelTitle, InputTokens: doc.Usage.PromptTokens, OutputTokens: doc.Usage.CompletionTokens,
-			}},
-			Actions: []contract.ActionEvent{},
-		}
-		prompts := sources.NewPromptScanner()
-		for _, h := range doc.History {
-			if h.Message.Role == "user" {
-				prompts.ScanText(sources.ContentText(h.Message.Content))
-			}
-		}
-		sess.PromptSecrets = prompts.Hits()
-		out = append(out, sess)
-	}
-	return out, nil
-}
 
 // ── Amp (~/.local/share/amp/threads/T-*.json) ──────────────────────────
 

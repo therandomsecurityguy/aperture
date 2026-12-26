@@ -506,6 +506,45 @@ func TestReasonixSessionsRegistryCandidates(t *testing.T) {
 	}
 }
 
+func TestContinueSessionsRegistryCandidates(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CONTINUE_GLOBAL_DIR", "")
+	b := Find("continue.sessions")
+	if b == nil {
+		t.Fatal("continue.sessions bundle missing")
+	}
+	normalize := func(got string, o OS) string {
+		if o == Win32 {
+			if strings.Contains(got, "/") {
+				t.Fatalf("win32 continue path has forward slash: %q", got)
+			}
+			return strings.ReplaceAll(got, `\`, "/")
+		}
+		return filepath.ToSlash(got)
+	}
+	wantDefault := filepath.Join(home, ".continue", "sessions")
+	for _, o := range []OS{Darwin, Linux, Win32} {
+		if got := ExpandFor(b.Candidates[o][0], o); normalize(got, o) != filepath.ToSlash(wantDefault) {
+			t.Fatalf("%s default continue sessions=%q want %q", o, got, wantDefault)
+		}
+	}
+	custom := filepath.Join(home, "custom-continue")
+	t.Setenv("CONTINUE_GLOBAL_DIR", custom)
+	for _, o := range []OS{Darwin, Linux, Win32} {
+		if got := ExpandFor(b.Candidates[o][0], o); normalize(got, o) != filepath.ToSlash(filepath.Join(custom, "sessions")) {
+			t.Fatalf("%s CONTINUE_GLOBAL_DIR continue sessions=%q", o, got)
+		}
+	}
+	t.Setenv("CONTINUE_GLOBAL_DIR", "   ")
+	for _, o := range []OS{Darwin, Linux, Win32} {
+		if got := ExpandFor(b.Candidates[o][0], o); normalize(got, o) != filepath.ToSlash(wantDefault) {
+			t.Fatalf("%s whitespace CONTINUE_GLOBAL_DIR continue sessions=%q", o, got)
+		}
+	}
+}
+
 func TestPaseoRegistryCandidates(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
