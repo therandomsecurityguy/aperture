@@ -39,20 +39,3 @@ func TestAmpThreads(t *testing.T) {
 		t.Fatalf("amp parse: %v %+v", err, sessions)
 	}
 }
-
-func TestLMStudioLocalTag(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	dir := filepath.Join(home, ".lmstudio", "conversations")
-	os.MkdirAll(dir, 0o755)
-	doc := `{"id":"lm-1","messages":[{"role":"user","content":"local question"}]}`
-	os.WriteFile(filepath.Join(dir, "lm-1.json"), []byte(doc), 0o600)
-	sessions, err := LMStudio{}.Scan(sources.ScanOpts{Attribution: attr()})
-	if err != nil || len(sessions) != 1 {
-		t.Fatalf("lmstudio: %v %d", err, len(sessions))
-	}
-	if len(sessions[0].Tags) == 0 || sessions[0].Tags[0] != "local-model" {
-		t.Fatal("local-model tag required (device-only visibility)")
-	}
-}

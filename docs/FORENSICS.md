@@ -1058,3 +1058,31 @@ The sensor verifier also accepts server-signed case bundles (`tool:
   or emitted. Manifest-only Cowork sessions and Code-tab metadata emit
   zero-token `session_rollup` shells. Both surfaces remain forensic-only with
   live capture unsupported.
+- LM Studio reads local conversations under `~/.lmstudio/conversations` and
+  the older `~/.cache/lm-studio/conversations` recursively with bounded
+  depth/file limits, `.json`/`.json.zst`/`.json.zstd` variants, symlink/
+  non-regular refusal, and content-free diagnostics. Current documents use
+  `messages[].versions[currentlySelected]` (with legacy flat `{role,
+  content}` fallback); only the selected version is audited. Prompt-secret
+  scanning is limited to genuine human user text blocks in the selected
+  version (user `text` blocks or string content): file/image references,
+  `preprocessed` context copies, `systemPrompt`, chat titles, thinking steps,
+  assistant text, inline structural/channel markers, and tool blocks/outputs
+  are never prompt-scanned or emitted. Assistant `multiStep` steps carry
+  `genInfo.stats` (`promptTokensCount`/`predictedTokensCount`) and model
+  identifiers that become per-assistant usage turns with model slug and
+  per-turn tool-call counts; LM Studio persists no per-message timestamps, so
+  turns/actions use top-level `createdAt`/`userLastMessagedAt`/
+  `assistantLastMessagedAt` bounds with file mtime fallback and no invented
+  durations. Sessions without usage emit a zero-token `session_rollup` with
+  the total tool-call count. Defensive plugin/tool content blocks
+  (`toolCall`/`toolResult`/`toolStatus` or `toolName` + params shapes) become
+  classified actions with native/synthesized call IDs and safe scalar inputs
+  only (commands, paths, URLs, queries/patterns/names; file contents, prompts,
+  and tool outputs excluded); results pair by call ID with structured exit
+  codes/durations or Bash text exit-code fallback, foreground success 0,
+  errors 1, and canceled/timeout/interrupted acknowledgements without
+  invented exit codes. Malformed JSON/messages/usage/records, compressed/read
+  failures, symlink refusals, and parse limits emit content-free diagnostics.
+  LM Studio remains forensic-only with live capture unsupported and no hook
+  adapter claimed; Windows and legacy cache paths are unverified.

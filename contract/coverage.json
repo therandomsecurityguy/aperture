@@ -944,6 +944,9 @@
       ],
       "unsupported": [
         "live"
+      ],
+      "notes": [
+        "Reads LM Studio local conversations from ~/.lmstudio/conversations and legacy ~/.cache/lm-studio/conversations recursively (bounded depth/file limits, .json/.json.zst/.json.zstd variants, symlink/non-regular refusal, content-free diagnostics). Current documents select messages[].versions[currentlySelected] with legacy flat {role,content} fallback. Prompt-secret scanning is limited to genuine human user text blocks in the selected version (text blocks/string content in user messages); file/image references, preprocessed context copies, systemPrompt, chat titles, thinking steps, assistant text, inline structural/channel markers, and tool blocks/outputs are never prompt-scanned or emitted. Assistant multiStep genInfo.stats promptTokensCount/predictedTokensCount become per-assistant usage turns with model slug and per-turn tool-call counts (no per-message timestamps exist, so turns/actions use top-level createdAt/lastMessagedAt bounds with file mtime fallback; no durations are invented); sessions without usage emit a zero-token session_rollup with total tool-call count. Defensive plugin/tool content blocks become classified actions with native/synthesized call IDs and safe scalar inputs only (commands, paths, URLs, queries/patterns/names; file contents, prompts, and tool outputs excluded), paired results by call ID with structured exit codes/durations or Bash text exit-code fallback, foreground success 0, errors 1, and canceled/timeout/interrupted acknowledgements without invented exit codes. Malformed JSON/messages/usage/records, compressed/read failures, symlink refusals, and parse limits emit content-free diagnostics. Windows paths unverified; no live hook adapter is claimed."
       ]
     },
     {

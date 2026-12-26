@@ -555,7 +555,7 @@ var KnownPaths = []Bundle{
 	},
 	{
 		Slug: "lmstudio.conversations", Description: "LM Studio local chat conversations",
-		Kind: ConfigDir, Candidates: all("{home}/.lmstudio/conversations"),
+		Kind: ConfigDir, Candidates: all("{home}/.lmstudio/conversations", "{home}/.cache/lm-studio/conversations"),
 	},
 
 	// ── VS Code family (Copilot Chat) ────────────────────────────────
