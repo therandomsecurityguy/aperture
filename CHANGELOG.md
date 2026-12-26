@@ -1061,6 +1061,48 @@ each released version.
   diagnostics. Coverage counts remain 56 surfaces, 56 parser-backed forensic,
   47 live-capable, 47 pre-action.
 
+- Roo/Cline family forensic depth: replaced the shallow UI-only task-store
+  parser with full shared task-directory parsing for `cline`, `roo`,
+  `cline-standalone`, and `kilo` (bounded symlink/non-regular-refusing
+  discovery of `api_conversation_history.json` or legacy
+  `claude_messages.json`, `ui_messages.json`, and `history_item.json`,
+  including `.zst`/`.zstd` variants). Parses Anthropic-style API history
+  (user text blocks with `<environment_details>` stripping and
+  `<user_message>` unwrapping; assistant `tool_use` blocks with object or
+  JSON-string inputs; paired `tool_result` blocks by `tool_use_id`;
+  `isSummary`/`isTruncationMarker`/`type:"reasoning"` exclusions) and UI
+  usage/logs. Prompt-secret scanning is limited to genuine human user text
+  in root tasks (no `parentTaskId`/child `rootTaskId`): API user text blocks,
+  `<user_message>` inside `tool_result` only for paired
+  `ask_followup_question`/`execute_command` calls, approval feedback JSON
+  (`{"status":"approved"|"denied","feedback":...}`), root
+  `history_item.task`, UI `say user_feedback`, and the UI's first `say text`
+  only when no API history exists. Ask-followup questions, environment
+  details, images, summaries/truncation markers, reasoning/thinking/
+  assistant text, tool results/outputs, and subagent prompts are never
+  prompt-scanned or emitted. Tool calls become classified actions with
+  native call IDs and safe scalar inputs for Roo/Cline built-ins (including
+  `read_file` legacy `files`, `apply_patch` header paths only, MCP
+  server/tool identities without arguments, `new_task` mode without its
+  subagent prompt, and all other tools without file contents, edit hunks,
+  patches, or tool output); results pair by call ID with derived
+  call-to-result durations when message timestamps allow. Roo terminal
+  results parse `Exit code: N` fallback, foreground success 0, errored/
+  denied results 1, and running/timeout/signal/undefined acknowledgements
+  without invented exit codes. UI fallback actions cover `ask`/`say
+  command`, `ask`/`say tool` `ClineSayTool` JSON, and `ask use_mcp_server`
+  when API history has no tool actions. UI `api_req_started`/
+  `api_req_finished` text JSON plus legacy direct fields produce usage
+  turns with fresh input `max(0, tokensIn-cacheWrites-cacheReads)` and
+  `apiProtocol` provider; sessions without usage emit a zero-token
+  `session_rollup` with the tool-call count. `history_item.json`
+  parent/root task lineage supplies `ParentSessionId`/`SubAgentId`; child
+  task prompts are never scanned. Malformed JSON/messages/usage/history,
+  compressed/read failures, symlink refusals, and parse limits emit
+  content-free diagnostics. Coverage counts remain 56 surfaces, 56
+  parser-backed forensic, 47 live-capable, 47 pre-action; Roo remains
+  forensic-only with live capture unsupported and no hook adapter claimed.
+
 ## v0.13.0
 
 - Operational readiness doctor: validates tokens, ports, keypairs, Postgres

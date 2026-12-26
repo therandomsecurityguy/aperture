@@ -953,7 +953,63 @@ The sensor verifier also accepts server-signed case bundles (`tool:
   per-file JSON limits), and skipped with content-free parser diagnostics when
   corrupt or oversized. Task-store `ui_messages.json.zst` and compressed JSON
   session stores are handled by the adapters as well.
-- The Kilo task-store surface reuses the shared Cline/Roo family parser
-  (`ui_messages.json` or `ui_messages.json.zst`) with its own `kilo` tool slug
-  and path bundle; the Kilo surface also has a live `tool.execute.before` hook
-  adapter documented in `docs/HOOKS.md`.
+- The Cline/Roo/Kilo/Zoo family uses one shared task-store parser with
+  distinct slugs and path bundles (`cline`, `roo`, `cline-standalone`,
+  `kilo`). Each `tasks/<id>/` directory is discovered with bounded,
+  symlink/non-regular-refusing reads of `api_conversation_history.json`
+  (legacy `claude_messages.json`), `ui_messages.json`, and
+  `history_item.json`, including `.zst`/`.zstd` compressed variants.
+  API history parses Anthropic-style content blocks: user text blocks with
+  complete `<environment_details>` blocks stripped and `<user_message>`
+  wrappers unwrapped; assistant `tool_use` calls with object or JSON-string
+  inputs; and user `tool_result` blocks paired by `tool_use_id`. Messages
+  marked `isSummary` or `isTruncationMarker`, top-level `type:"reasoning"`
+  messages, images, thinking/reasoning blocks, and assistant text are
+  excluded from prompt scanning and emitted actions.
+  Prompt-secret scanning is limited to genuine human user text in root tasks
+  (no `parentTaskId` and no child `rootTaskId`): API user text blocks,
+  `<user_message>` blocks inside a `tool_result` only when paired with an
+  `ask_followup_question` or `execute_command` call, approval feedback JSON
+  (`{"status":"approved"|"denied","feedback":...}`), root
+  `history_item.task`, UI `say user_feedback` messages, and the UI's first
+  `say text` task prompt only when no API history exists. Ask-followup
+  questions, environment details, images, summaries/truncation markers,
+  top-level reasoning/thinking/assistant text, tool results/outputs, and
+  subagent prompts are never scanned or emitted as prompt text.
+  Tool uses become classified actions with native call IDs for Roo/Cline
+  tools (`execute_command` to bash, `read_file` to read, `write_to_file` to
+  write, `apply_diff`/`edit`/`edit_file`/`search_replace`/
+  `search_and_replace`/`apply_patch` to edit, `search_files`/
+  `codebase_search` to search, `list_files` to glob/search, `new_task` to
+  agent, MCP identities including native `mcp_*` names) with safe scalar
+  inputs only: command, read paths including legacy `files`, tool file
+  paths, `apply_patch` header path only, search regex/query, list path, MCP
+  server/tool or resource URI without arguments, question, `new_task` mode
+  only, mode slug, command-output artifact id, slash command, skill name,
+  image path, todo list, and completion result. File contents, edit hunks,
+  patches, tool output, MCP arguments, and subagent prompts are never
+  emitted. Results pair by call ID; call-to-result `durationMs` is derived
+  only from explicit message timestamps when positive and bounded. Roo
+  bash results preserve explicit `Exit code: N` text fallback, foreground
+  success exit 0, errored/denied results exit 1, and running/timeout/
+  signal/undefined acknowledgements without invented exit codes.
+  When API history has no tool actions, UI `ask`/`say command`,
+  `ask`/`say tool` JSON `ClineSayTool` messages (readFile/batchFiles,
+  write/edit/diff, searchFiles, listFiles, codebaseSearch, newTask,
+  updateTodoList, useMcpTool/accessMcpResource), and
+  `ask use_mcp_server` provide call-only fallback actions with synthesized
+  stable call IDs.
+  UI `api_req_started`/`api_req_finished` text JSON and legacy direct token
+  fields produce usage turns with fresh input
+  `max(0, tokensIn - cacheWrites - cacheReads)`, cached read/write counters,
+  and `apiProtocol` as provider when present; sessions without usage emit a
+  zero-token `session_rollup` with the tool-call count (and last
+  `apiProtocol` provider when present). `history_item.json` `parentTaskId`/
+  `rootTaskId` lineage supplies `ParentSessionId`/`SubAgentId` (and tags
+  child actions with `SubAgentId`); child task prompts are never scanned.
+  Malformed JSON/messages/usage/history items, compressed/read failures,
+  symlink/non-regular refusals, and task/session/message/action/turn limits
+  emit content-free diagnostics. The Kilo surface also has a live
+  `tool.execute.before` hook adapter documented in `docs/HOOKS.md`; Roo has
+  no live hook adapter and remains forensic-only with live capture
+  unsupported.
