@@ -1146,6 +1146,36 @@ each released version.
   pre-action; `claude-desktop` and `claude-cowork` remain forensic-only with
   live capture unsupported.
 
+- LM Studio forensic depth: moved LM Studio into a dedicated `lmstudio`
+  adapter and expanded local conversation parsing across
+  `~/.lmstudio/conversations` plus the older
+  `~/.cache/lm-studio/conversations` root with bounded recursive discovery,
+  `.json`/`.json.zst`/`.json.zstd` variants, symlink/non-regular refusal, and
+  content-free diagnostics. Current documents select
+  `messages[].versions[currentlySelected]` with legacy flat `{role,content}`
+  fallback. Prompt-secret scanning is limited to genuine human user text
+  blocks in the selected version; file/image references, `preprocessed`
+  context copies, `systemPrompt`, chat titles, thinking steps, assistant
+  text, inline structural/channel markers, and tool blocks/outputs are never
+  prompt-scanned or emitted. Assistant `multiStep` `genInfo.stats`
+  (`promptTokensCount`/`predictedTokensCount`) and model identifiers become
+  per-assistant usage turns with model slug and per-turn tool-call counts;
+  top-level `createdAt`/`userLastMessagedAt`/`assistantLastMessagedAt` bounds
+  with file mtime fallback replace per-message timestamps (no durations
+  invented), and sessions without usage emit a zero-token
+  `session_rollup` with the total tool-call count while preserving the
+  `local-model` tag. Defensive plugin/tool content blocks become classified
+  actions with native/synthesized call IDs and safe scalar inputs only
+  (commands, paths, URLs, queries/patterns/names; file contents, prompts, and
+  tool outputs excluded), with paired results by call ID, structured exit
+  codes/durations or Bash text exit-code fallback, foreground success 0,
+  errors 1, and canceled/timeout/interrupted acknowledgements without
+  invented exit codes. Malformed JSON/messages/usage/records,
+  compressed/read failures, symlink refusals, and parse limits emit
+  content-free diagnostics. Coverage counts remain 56 surfaces, 56
+  parser-backed forensic, 47 live-capable, 47 pre-action; LM Studio remains
+  forensic-only with live capture unsupported and no hook adapter claimed.
+
 ## v0.13.0
 
 - Operational readiness doctor: validates tokens, ports, keypairs, Postgres

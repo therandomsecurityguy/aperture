@@ -1,5 +1,5 @@
 // Package smalladapters bundles the long-tail source adapters that
-// share a simple JSON/JSONL shape: Amp and LM Studio.
+// share a simple JSON/JSONL shape: Amp.
 // Each is a thin parser over its documented store; prompt-secret
 // scanning applies wherever user text exists.
 package smalladapters
@@ -94,73 +94,6 @@ func (Amp) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
 		}
 		if len(sess.Turns) == 0 {
 			sess.Turns = append(sess.Turns, contract.Turn{TurnID: "shell", TS: time.UnixMilli(mtime).UTC().Format(time.RFC3339)})
-		}
-		sess.PromptSecrets = prompts.Hits()
-		out = append(out, sess)
-	}
-	return out, nil
-}
-
-// ── LM Studio (~/.lmstudio/conversations/*.json) ───────────────────────
-
-type LMStudio struct{}
-
-func (LMStudio) Slug() string   { return "lmstudio" }
-func (LMStudio) Discover() bool { return paths.Resolve("lmstudio.conversations") != "" }
-
-func (LMStudio) Scan(opts sources.ScanOpts) ([]contract.Session, error) {
-	dir := paths.Resolve("lmstudio.conversations")
-	if dir == "" {
-		return nil, nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, nil
-	}
-	var out []contract.Session
-	for _, e := range entries {
-		if e.IsDir() || (!strings.HasSuffix(e.Name(), ".json") && !strings.HasSuffix(e.Name(), ".json.zst")) {
-			continue
-		}
-		fp := filepath.Join(dir, e.Name())
-		if sources.FileMTimeMS(fp) < opts.SinceMillis {
-			continue
-		}
-		data, err := sources.ReadFileBounded(fp, 16*1024*1024)
-		if err != nil {
-			continue
-		}
-		var doc struct {
-			ID       string `json:"id"`
-			Created  int64  `json:"createdAt"`
-			Messages []struct {
-				Role    string `json:"role"`
-				Content any    `json:"content"`
-			} `json:"messages"`
-		}
-		if json.Unmarshal(data, &doc) != nil || len(doc.Messages) == 0 {
-			continue
-		}
-		extID := doc.ID
-		if extID == "" {
-			extID = strings.TrimSuffix(strings.TrimSuffix(e.Name(), ".zst"), ".json")
-		}
-		mtime := sources.FileMTimeMS(fp)
-		sess := contract.Session{
-			SessionID:         sources.SessionID("lmstudio", extID),
-			ExternalSessionID: redact.Cap(extID, 200),
-			Attribution:       opts.Attribution,
-			StartedAt:         time.UnixMilli(mtime).UTC().Format(time.RFC3339),
-			EndedAt:           time.UnixMilli(mtime).UTC().Format(time.RFC3339),
-			Turns:             []contract.Turn{{TurnID: "shell", TS: time.UnixMilli(mtime).UTC().Format(time.RFC3339)}},
-			Actions:           []contract.ActionEvent{},
-			Tags:              []string{"local-model"},
-		}
-		prompts := sources.NewPromptScanner()
-		for _, m := range doc.Messages {
-			if m.Role == "user" {
-				prompts.ScanText(sources.ContentText(m.Content))
-			}
 		}
 		sess.PromptSecrets = prompts.Hits()
 		out = append(out, sess)

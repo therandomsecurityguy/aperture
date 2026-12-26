@@ -65,6 +65,7 @@ import (
 	"github.com/aperture-security/aperture/sensor/sources/junie"
 	"github.com/aperture-security/aperture/sensor/sources/kimicode"
 	"github.com/aperture-security/aperture/sensor/sources/lettacode"
+	"github.com/aperture-security/aperture/sensor/sources/lmstudio"
 	"github.com/aperture-security/aperture/sensor/sources/mimocode"
 	"github.com/aperture-security/aperture/sensor/sources/minimax"
 	"github.com/aperture-security/aperture/sensor/sources/musecode"
@@ -222,7 +223,7 @@ var adapters = []sources.Adapter{
 	cursorcli.Adapter{},
 	continuedev.Adapter{},
 	smalladapters.Amp{},
-	smalladapters.LMStudio{},
+	lmstudio.Adapter{},
 	finaladapters.Qwen{},
 	finaladapters.Kiro{},
 	finaladapters.OpenHands{},
