@@ -1103,6 +1103,49 @@ each released version.
   parser-backed forensic, 47 live-capable, 47 pre-action; Roo remains
   forensic-only with live capture unsupported and no hook adapter claimed.
 
+- Claude Desktop/Cowork forensic depth: expanded the shared `claude-desktop`
+  adapter across `claude-desktop` and `claude-cowork` with bounded recursive
+  manifest discovery under `claude-code-sessions` and
+  `local-agent-mode-sessions` (`<account>/<org>/local_<uuid>.json` plus
+  `.zst`/`.zstd` variants), symlink/non-regular refusal, and content-free
+  diagnostics. Code-tab manifests emit zero-token metadata shells with
+  model/branch/timestamps and are not prompt-scanned because their
+  transcripts are covered by the `claude-code` adapter. Cowork manifests
+  resolve working directories (`local_<uuid>` or UUID first-eight) and parse
+  Claude Code-compatible `.claude/projects/<encoded-cwd>/<cliSessionId>.jsonl`
+  transcripts plus sibling `subagents/agent-*.jsonl` child sessions and
+  `audit.jsonl` fallback. Transcripts parse user text/tool_result blocks,
+  assistant text/thinking/tool_use blocks, Anthropic usage turns deduped by
+  message id/request id with fullest-call semantics, and `toolUseResult`
+  envelopes (Bash code/interrupted/durationMs; Agent agentId/totalDurationMs).
+  Tool calls become classified actions with native call IDs and safe scalar
+  inputs only (commands, paths, patterns, URLs/queries, Task
+  description/subagent type, AskUserQuestion question, MCP safe scalars; file
+  contents, edit hunks, subagent prompts, and tool output never emitted).
+  Results pair by `tool_use_id` with structured or derived call-to-result
+  durations; Bash outcomes preserve structured `code` and exit-code text
+  fallback, foreground success 0, errored/denied results 1, and
+  background/timeout/signal/interrupted acknowledgements without invented
+  exit codes. Audit fallback parses Agent SDK-shaped lines with
+  `_audit_timestamp`, excludes synthetic/replay lines, and uses
+  `result.usage` only as an aggregate `session_rollup` fallback when no
+  per-message usage turns exist (never double-counted; HMAC chain not
+  verified). Prompt-secret scanning is limited to genuine human user text in
+  root Cowork sessions: main transcript user text blocks (complete
+  `<system-reminder>`/local-command blocks stripped; command/interrupted/
+  task-notification/synthetic prefixes excluded) and manifest
+  `initialMessage`; images, assistant/thinking text, tool arguments' file
+  contents/edit hunks/MCP arguments/subagent prompts, tool outputs,
+  `toolUseResult` stdout/stderr, system/progress/file-history lines, audit
+  result text, sidechain/subagent prompts, and raw JSONL payloads are never
+  prompt-scanned or emitted. Sidechain lines in the main transcript are
+  excluded; separate subagent files become child sessions with
+  `ParentSessionId`/`SubAgentId` and action `SubAgentId`. Manifest-only and
+  Code-tab metadata emit zero-token `session_rollup` shells. Coverage counts
+  remain 56 surfaces, 56 parser-backed forensic, 47 live-capable, 47
+  pre-action; `claude-desktop` and `claude-cowork` remain forensic-only with
+  live capture unsupported.
+
 ## v0.13.0
 
 - Operational readiness doctor: validates tokens, ports, keypairs, Postgres
